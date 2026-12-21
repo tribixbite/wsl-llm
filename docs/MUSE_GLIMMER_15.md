@@ -452,6 +452,63 @@ subset at `medium`, so not a like-for-like comparison — but it is not worse.
 > rather than reporting a plausible-looking 0%. Same class of bug as the cpp/java
 > temp-dir naming issue. **Never accept a 0% language without checking the runner.**
 
+### Community reference runs on the official 225-exercise harness
+
+Two runs shared on the aider Discord, both on the **real** harness (225 exercises, diff
+format, 6 languages) rather than ours. They are the control our own number lacks, and
+together they separate two effects we had conflated.
+
+| | community, **medium** | community, **xhigh** | **ours**, medium |
+|---|---:|---:|---:|
+| stack | vLLM, NVFP4, "basalt" | llama.cpp | llama.cpp, Q4_K_XL, DFlash2(20) |
+| test_cases | 225 | 225 | 71 |
+| edit_format | **diff** | diff | **whole** |
+| languages | 6 | 6 | python, javascript |
+| pass_rate_1 | 25.8 | — | 46.5 |
+| **pass_rate_2** | **73.3** | — | **81.7** |
+| well_formed | 99.6 | — | 100.0 |
+| user_asks | **160** | — | 0 |
+| prompt tok/case | **16,419** | — | 1,974 |
+| completion tok/case | 3,845 | ~88,000 (implied) | 3,398 |
+| **seconds_per_case** | **108.2** | **503.4** | **35.6** |
+
+**1. `xhigh` costs 4.65x over `medium`, and that is all it is.** 503.4 / 108.2 on
+identical harness, format and language set. Decode throughput is the *same* (~175 t/s);
+only token volume changes. Measured on our own server, holding the prompt fixed,
+throughput stays 100-142 t/s at every effort level while completion tokens scale
+roughly 173 -> 645 -> 1520 for low -> medium -> high. `xhigh` is not slow, it is
+verbose. **Bench and serve at `medium`.**
+
+Confirmed independently on our own box, same 3 exercises through our harness:
+
+| effort | s/case | completion tok/case | pass@1 |
+|---|---:|---:|---:|
+| medium | 27.0 | 2,558 | 33.3% |
+| **xhigh** | **107.9** | **9,362** | **33.3%** |
+
+**4.0x the wall time for 3.7x the tokens and no accuracy gain.** n=3 and pass@1 only,
+so the accuracy tie is weak evidence; the time/token ratio is not, and it independently
+reproduces the 4.65x derived from the two community runs.
+
+**2. Our 35.6 s/case is 3.0x faster than the same effort on the real harness**, and
+none of that is the model. Completion tokens per case are nearly identical
+(3,398 vs 3,845, +13%) — proof both ran at a genuine `medium`. What differs is
+**8.3x the prompt tokens** (16,419 vs 1,974): diff format ships the repo map and
+numbered file contents, so their wall time is prefill-dominated. Add six languages
+whose test runners (cargo, cmake, JVM) are far slower than pytest and node, and
+`user_asks` on 160 of 225 cases costing an extra round trip each.
+
+So the full 14.1x gap between the xhigh report and our run decomposes cleanly:
+**4.65x (xhigh vs medium) × 3.04x (their harness vs ours) = 14.1x**, against an
+observed 503.4 / 35.6 = 14.14x.
+
+**3. It calibrates how inflated our whole-file number is.** The same model on the real
+diff harness scores **73.3% pass@2** vs our **81.7-83.1%** — roughly a **10-point**
+penalty for diff format plus four harder languages. Their quant and engine differ
+(NVFP4 on vLLM vs our Q4_K_XL on llama.cpp), so this is not a clean format-only
+measurement, but it is the best estimate we have, and it points the same way as the
+caveat in the README: **our 83.1% is not a leaderboard-comparable figure.**
+
 ### Exact aider command (both runs)
 
 ```bash
