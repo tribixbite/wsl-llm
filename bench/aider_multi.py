@@ -196,7 +196,9 @@ def main():
     ap.add_argument("--effort", default=None); ap.add_argument("--think", action="store_true")
     ap.add_argument("--max-tokens", type=int, default=12000)
     ap.add_argument("--tries", type=int, default=2)
-    ap.add_argument("--py", default=sys.executable)
+    _venv_py = os.path.expanduser("~/bench_env/bin/python")
+    ap.add_argument("--py", default=_venv_py if os.path.exists(_venv_py) else sys.executable,
+                    help="interpreter used to RUN pytest (must have pytest installed)")
     ap.add_argument("--out", default=None)
     ap.add_argument("--temp", type=float, default=1.0,
                     help="Qwen3.8 thinking default is 1.0 (temp 0 cripples this model)")
@@ -215,6 +217,38 @@ def main():
     globals()["EFFORT_STYLE"] = args.effort_style
     SAMPLING.update(temperature=args.temp, top_p=args.top_p, top_k=args.top_k)
     print(f"sampling: {SAMPLING}", flush=True)
+
+    # Preflight the per-language test runners. A missing runner makes EVERY
+    # exercise in that language score 0% while looking like model failure --
+    # it cost us a full python run ("No module named pytest") and, earlier,
+    # all of cpp+java. Fail loudly here instead.
+    _checks = {
+        "python":     [args.py, "-c", "import pytest"],
+        "javascript": ["node", "--version"],
+        "go":         ["go", "version"],
+        "rust":       ["cargo", "--version"],
+        "cpp":        ["cmake", "--version"],
+        "java":       ["java", "-version"],
+    }
+    _bad = []
+    for lang in (l.strip() for l in args.langs.split(",")):
+        cmd = _checks.get(lang)
+        if not cmd:
+            continue
+        try:
+            r = subprocess.run(cmd, capture_output=True, timeout=60)
+            if r.returncode != 0:
+                _bad.append(f"{lang}: `{' '.join(cmd)}` exited {r.returncode}")
+        except Exception as e:
+            _bad.append(f"{lang}: `{' '.join(cmd)}` -> {e}")
+    if _bad:
+        print("ABORT: test runner(s) unavailable -- these would all score 0%:",
+              file=sys.stderr)
+        for b in _bad:
+            print(f"  {b}", file=sys.stderr)
+        print(f"  (python runner is --py, currently {args.py})", file=sys.stderr)
+        sys.exit(2)
+    print(f"runner preflight OK for: {args.langs}", flush=True)
 
     rows = []
     t0 = time.time()

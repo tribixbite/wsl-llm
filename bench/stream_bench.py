@@ -19,15 +19,19 @@ PROMPTS = {
     "json": "Output a JSON array of 40 fictional employee records, each with fields: id, name, department, salary, hire_date, manager_id, skills (array of 3 strings). Valid JSON only, no prose.",
 }
 
-def run_one(url, model, key, prompt, max_tokens, no_think):
+def run_one(url, model, key, prompt, max_tokens, no_think, samp=None, effort=None):
+    samp = samp or {"temperature": 0.6, "top_p": 0.95, "top_k": 20, "min_p": 0.0}
     body = {
         "model": model,
         "messages": [{"role": "user", "content": prompt}],
         "max_tokens": max_tokens,
-        "temperature": 0.6, "top_p": 0.95, "top_k": 20, "min_p": 0.0,
         "stream": True, "stream_options": {"include_usage": True},
+        **samp,
     }
-    if no_think:
+    if effort:
+        # Muse Glimmer / Qwen3.8 take reasoning_effort as a top-level OpenAI field.
+        body["reasoning_effort"] = effort
+    elif no_think:
         body["chat_template_kwargs"] = {"enable_thinking": False}
     data = json.dumps(body).encode()
     req = urllib.request.Request(url.rstrip("/") + "/v1/chat/completions", data=data,
@@ -49,7 +53,8 @@ def run_one(url, model, key, prompt, max_tokens, no_think):
             ch = obj.get("choices") or []
             if ch:
                 delta = ch[0].get("delta", {})
-                piece = delta.get("content")
+                piece = delta.get("content") or delta.get("reasoning") \
+                        or delta.get("reasoning_content")
                 if piece:
                     if ttft is None:
                         ttft = time.time() - t0
@@ -77,11 +82,25 @@ def main():
     ap.add_argument("--think", dest="no_think", action="store_false")
     ap.add_argument("--tsv", default=None)
     ap.add_argument("--warmup", action="store_true", default=True)
+    ap.add_argument("--temp", type=float, default=0.6)
+    ap.add_argument("--top-p", type=float, default=0.95)
+    ap.add_argument("--top-k", type=int, default=20)
+    ap.add_argument("--min-p", type=float, default=0.0)
+    ap.add_argument("--effort", default=None,
+                    help="reasoning_effort: low|medium|high|xhigh (top-level field)")
+    ap.add_argument("--preset", choices=["qwen", "muse"], default=None,
+                    help="muse = Muse Glimmer official temp 1.0 / top_p 0.95 / top_k 64")
     args = ap.parse_args()
+
+    if args.preset == "muse":
+        args.temp, args.top_p, args.top_k = 1.0, 0.95, 64
+    samp = {"temperature": args.temp, "top_p": args.top_p,
+            "top_k": args.top_k, "min_p": args.min_p}
 
     if args.warmup:
         try:
-            run_one(args.url, args.model, args.key, "Say hi.", 8, args.no_think)
+            run_one(args.url, args.model, args.key, "Say hi.", 8, args.no_think,
+                    samp, args.effort)
         except Exception as e:
             print(f"warmup failed: {e}", file=sys.stderr)
 
@@ -90,7 +109,8 @@ def main():
         name = name.strip()
         if name not in PROMPTS:
             continue
-        r = run_one(args.url, args.model, args.key, PROMPTS[name], args.max_tokens, args.no_think)
+        r = run_one(args.url, args.model, args.key, PROMPTS[name], args.max_tokens,
+                    args.no_think, samp, args.effort)
         rows.append((name, r))
         print(f"[{args.label}/{name}] decode={r['decode_tps']:.2f} t/s  "
               f"ttft={r['ttft']*1000:.0f}ms  tokens={r['tokens']}  wall={r['wall']:.2f}s")
