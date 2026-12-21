@@ -46,8 +46,34 @@ It also emits **68% fewer output tokens per task** than Qwen4-35B-A3B (66.2K vs
 205.1K), which matters more than raw t/s for agent work — fewer tokens to generate
 beats a faster generator.
 
-Unsloth calls it "the strongest model under 95B parameters". Treat vendor benchmarks
-as directional; our own aider numbers are the ones that decide production.
+### Checked against Artificial Analysis's live board (2026-12-21)
+
+AA evaluates the model independently, so it is worth diffing the vendor table against
+it. AA is now on Intelligence Index **v5.1** vs Meta's quoted v5.0.2, and AA
+recalibrates between versions, so the index rows are not strictly comparable:
+
+| | Meta claims | AA v5.1 measures |
+|---|---:|---:|
+| AA Intelligence Index | 34 (v5.0.2) | **31.0** |
+| AA-Briefcase (Elo) | 1547 | 1545 ✓ |
+| MMMU Pro | 80 | 80.3 ✓ |
+| AutomationBench | 65.0 | **54.7** ✗ |
+
+Briefcase and MMMU-Pro reproduce almost exactly; AutomationBench does not. **Use 31.0
+when comparing against other models on AA's board**, since those are all v5.1.
+
+### It is not open-weights SOTA
+
+Unsloth calls it "the strongest model under 95B parameters", and the ~95B qualifier is
+load-bearing. On AA's board it ranks **8th of 184 open-weight entries** — Kimi K3.1 Pro
+(43.1), DeepSeek V4.1 Flash (37.7), Mistral 5 Flash (36.7), Amazon Ergo (34.8), Mistral
+5 Nano (33.3) and Tencent Hy4 (32.2) are all ahead. Those are mostly much larger models
+and **we have not verified which would fit in 24 GB** — that is the open question, not
+a settled point. Within what actually fits on one 3090, this is still the best thing
+we have measured.
+
+Treat vendor benchmarks as directional; our own aider numbers are the ones that decide
+production.
 
 ## ⚠️ NVFP4 is the wrong variant for this machine
 
