@@ -49,6 +49,60 @@ LOCK = threading.Lock()
 DATA_URI = re.compile(r"^data:([^;]+);base64,(.*)$", re.S)
 
 
+def _openai_reasoning_compat(payload):
+    """Expose vLLM thinking under the widely-supported reasoning_content key.
+
+    vLLM 0.27 renamed the OpenAI chat field from ``reasoning_content`` to
+    ``reasoning``. Older vLLM clients (and several OpenAI-compatible UIs) only
+    understand the former. Normalize full messages and streaming deltas at the
+    proxy boundary so thinking and final content remain separate.
+    """
+    for choice in payload.get("choices") or []:
+        part = choice.get("delta") or choice.get("message")
+        if not isinstance(part, dict):
+            continue
+        if "reasoning" in part:
+            if "reasoning_content" not in part:
+                part["reasoning_content"] = part["reasoning"]
+            part.pop("reasoning", None)
+    return payload
+
+
+def _compat_json_bytes(data):
+    """Normalize a JSON response, returning the original bytes if it is not JSON."""
+    try:
+        payload = json.loads(data)
+    except (TypeError, ValueError):
+        return data
+    if not isinstance(payload, dict):
+        return data
+    _openai_reasoning_compat(payload)
+    return json.dumps(payload, ensure_ascii=False).encode("utf8")
+
+
+def _compat_sse_line(line):
+    """Normalize one SSE data line without disturbing comments or [DONE]."""
+    try:
+        text = line.decode("utf8")
+    except UnicodeDecodeError:
+        return line
+    ending = "\r\n" if text.endswith("\r\n") else "\n" if text.endswith("\n") else ""
+    stripped = text[:-len(ending)] if ending else text
+    if not stripped.startswith("data:"):
+        return line
+    raw_payload = stripped[5:].strip()
+    if not raw_payload or raw_payload == "[DONE]":
+        return line
+    try:
+        payload = json.loads(raw_payload)
+    except ValueError:
+        return line
+    if not isinstance(payload, dict):
+        return line
+    _openai_reasoning_compat(payload)
+    return ("data: " + json.dumps(payload, ensure_ascii=False) + ending).encode("utf8")
+
+
 def _img_save(key, mime, raw):
     """Write the image so the gallery survives a restart; prune oldest."""
     try:
@@ -518,7 +572,8 @@ class Handler(BaseHTTPRequestHandler):
             reply_parts, reason_parts = [], []
             try:
                 for line in up:
-                    self.wfile.write(line)
+                    client_line = _compat_sse_line(line)
+                    self.wfile.write(client_line)
                     self.wfile.flush()
                     s = line.decode("utf8", "replace").strip()
                     if not s.startswith("data:"):
@@ -584,7 +639,9 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:
             pass
         _record(rec)
-        self._send(200, data, ctype)
+        # vLLM 0.27 emits `reasoning`; expose the vLLM 0.9-compatible
+        # `reasoning_content` field expected by common OpenAI clients.
+        self._send(200, _compat_json_bytes(data), ctype)
 
 
 PAGE = r"""<!doctype html><html><head><meta charset="utf-8">
