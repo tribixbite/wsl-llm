@@ -88,6 +88,65 @@ failing to load and then emitting one repeated token.
 Companions: `dflash-…-Q4_K_M.gguf` **1.88 GB** (drafter),
 `mmproj-…-Q8_0.gguf` **2.06 GB** / `-BF16.gguf` 3.85 GB (vision projector).
 
+## Persistence: systemd (survives reboot)
+
+```bash
+sudo ./scripts/install-muse-service.sh      # one-time; the only step needing root
+sudo systemctl restart muse-glimmer muse-monitor
+systemctl status muse-glimmer
+journalctl -u muse-glimmer -f
+```
+
+Two units, both `enabled`:
+
+| unit | what | port |
+|---|---|---|
+| `muse-glimmer.service` | llama.cpp server, GPU 0, DFlash2 n_max=20, vision | 18020 |
+| `muse-monitor.service` | `llm-monitor.py` proxy + dashboard, LAN-facing | 8090 |
+
+Tunables live in **`~/muse-glimmer.conf`** (template:
+`config/muse-glimmer.conf.template`), read by both units as an `EnvironmentFile`.
+It is plain `KEY=VALUE` — no shell quoting, no spaces around `=`.
+
+### Three things this setup deliberately guards against
+
+**1. `SendSIGKILL=no`.** SIGKILL on this process leaks VRAM that WSL2 cannot reclaim
+without `wsl --shutdown` — it cost us 21 GB once. The unit sends only SIGTERM and
+waits up to 180 s. A hung stop is strictly better than a leak. Verified: a full
+`systemctl stop` returns GPU 0 to **19 MiB**.
+
+**2. Three enabled units used to race us for the GPUs on boot.** The box had been up
+154 days, so this was latent and had never actually fired. All are now **masked**,
+not deleted — they remain the documented rollback path:
+
+| masked unit | what it would have done |
+|---|---|
+| `llama-server.service` | started Qwen3.6 turboquant on **GPU 0 :8080** |
+| `qwen38-vision.service` | started Qwen3.8 vision on GPU 1 |
+| `llama-server-watchdog.timer` | `pkill -9 -x llama-server` — see below |
+
+Roll back with `sudo systemctl unmask <unit> && sudo systemctl enable --now <unit>`
+(stop `muse-glimmer` first; the unit declares `Conflicts=` for both).
+
+**3. The watchdog matched our process by name.** It ran
+`pkill -9 -x llama-server` — and the Muse server binary *is* `llama-server`. Its
+health probe is hardcoded to port 8080, so against our server on 18020 it would have
+failed every probe and SIGKILLed us every 30 s, leaking VRAM each time. It now
+restarts via `systemctl` (cgroup-scoped, honours `KillSignal=SIGTERM`) and counts
+processes within the unit's own cgroup rather than machine-wide.
+
+### Readiness is a real generation, not `/health`
+
+`ExecStartPost=scripts/muse-readycheck.sh` waits for `/health`, then **generates 64
+tokens and measures throughput**, because on WSL2 a server whose weights have been
+evicted to host RAM keeps answering `/health` with 200 while decode collapses ~700×.
+Below 15 t/s it logs the eviction signature loudly. It never fails the unit — a
+restart loop at boot is worse than a slow server you can see in the journal.
+
+Note the readycheck reports ~40-50 t/s, *not* the 143.8 t/s headline: it is a
+64-token prose-ish generation where load-in and prefill dominate, and prose is
+exactly the case DFlash2 drafts worst. It is a liveness probe, not a benchmark.
+
 ## Faster-backend survey (2026-12-21) — llama.cpp wins, decisively
 
 Checked every alternative runtime. **The biggest win was inside llama.cpp itself**
@@ -362,6 +421,34 @@ subset at `medium`, so not a like-for-like comparison — but it is not worse.
 > rather than reporting a plausible-looking 0%. Same class of bug as the cpp/java
 > temp-dir naming issue. **Never accept a 0% language without checking the runner.**
 
+### Exact aider command (both runs)
+
+```bash
+cd ~/git/wsl-llm/bench
+python3 aider_multi.py \
+  --url http://127.0.0.1:8092 --model muse-glimmer-1.5 \
+  --langs python,javascript --n 37 \
+  --temp 1.0 --top-p 0.95 --top-k 64 \
+  --effort medium --effort-style top_level \
+  --tries 2 --jobs 1 \
+  --tag "3090-muse-glimmer-1.5-q4kxl-dflash2-draft20" \
+  --out results/muse-glimmer/aider_draft20.json
+```
+
+`--n 37` is **per language**, and it is a cap, not a count: python has only 34
+exercises available and javascript 37, so n = **71**, not 74. The `draft_n=3` run is
+byte-identical except `--tag ...-medium` and `--out ...aider_py_js.json`.
+
+Flags that matter:
+- `--effort-style top_level` — Muse Glimmer takes `reasoning_effort` as a **top-level**
+  OpenAI field; the default `kwargs` style (`chat_template_kwargs`) is the Qwen path.
+- `--top-k 64` — the harness default is 20 (Qwen). Passing it is **not optional**.
+- `--tries 2` — pass@2 is the aider leaderboard metric and is worth ~2x pass@1.
+- Both runs targeted **port 8092 on GPU 1**, never production, so benching could not
+  disturb the LAN endpoint.
+- The runner preflight must print `runner preflight OK for: python,javascript`. If it
+  aborts, fix it — a missing `pytest` silently scores every python exercise 0%.
+
 ## ⭐ Production config (live since 2026-12-21)
 
 Muse Glimmer 1.5 **replaced Qwen3.8-27B on GPU 0**. The LAN endpoint is unchanged —
@@ -400,6 +487,11 @@ this beats the 32k GPU 1 figure, since only 13 of 52 layers hold a growing KV ca
 - `/api/connect` — advertises model, 131072 ctx, and the **correct top_k 64**
 
 ### Operational notes
+
+- **It is a service now.** `sudo systemctl restart muse-glimmer muse-monitor`,
+  `journalctl -u muse-glimmer -f`. Config in `~/muse-glimmer.conf`.
+- **Never `kill -9` the server** — SIGKILL leaks VRAM WSL2 cannot reclaim without
+  `wsl --shutdown`. The unit sets `SendSIGKILL=no` for exactly this reason.
 - **The model always emits reasoning**, even at `reasoning_effort=low` (~17 tokens
   for a trivial prompt). Keep `max_tokens` ≥ ~1000 for real work; very small caps can
   leave `content` empty while the budget goes to thinking.

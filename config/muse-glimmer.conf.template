@@ -1,0 +1,27 @@
+# Muse Glimmer 1.5 30B service config  ->  ~/muse-glimmer.conf
+# Read by muse-glimmer.service and muse-monitor.service (systemd EnvironmentFile:
+# plain KEY=VALUE only, no shell quoting, no spaces around '=').
+# After editing:  sudo systemctl restart muse-glimmer muse-monitor
+
+# --- model / engine ---------------------------------------------------------
+MODE=both
+# both = vision + DFlash2 drafter (production) | fast = drafter only
+# vision = vision only | text = plain baseline
+QUANT=UD-Q4_K_XL
+# NOT NVFP4: Ampere sm_86 has no FP4 tensor cores -- measured 35% SLOWER.
+MUSE_DIR=/home/matilda/models/muse-glimmer-15
+LLAMA_BIN=/home/matilda/llama.cpp/build/bin/llama-server
+
+# --- placement --------------------------------------------------------------
+GPU=0
+PORT=18020
+CTX=131072
+NGL=99
+DRAFT_N=20
+# Draft depth. llama.cpp defaults to 3, which costs ~54% (97.4 -> 150.2 t/s).
+
+# --- proxy / dashboard ------------------------------------------------------
+PROXY_PORT=8090
+LAN_HOST=192.168.1.32
+MAX_TOKENS_HINT=4000
+PROXY_PARAMS=temperature=1.0,top_p=0.95,top_k=64

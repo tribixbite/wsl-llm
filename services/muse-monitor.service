@@ -1,0 +1,26 @@
+[Unit]
+Description=llm-monitor proxy + web dashboard (LAN :8090 -> Muse Glimmer)
+Documentation=file:///home/matilda/git/wsl-llm/docs/MUSE_GLIMMER_15.md
+After=network-online.target muse-glimmer.service
+Wants=network-online.target muse-glimmer.service
+
+[Service]
+Type=simple
+User=matilda
+Group=matilda
+WorkingDirectory=/home/matilda/git/wsl-llm
+EnvironmentFile=/home/matilda/muse-glimmer.conf
+ExecStart=/usr/bin/python3 /home/matilda/git/wsl-llm/scripts/llm-monitor.py \
+  --port ${PROXY_PORT} --bind 0.0.0.0 \
+  --upstream http://127.0.0.1:${PORT} \
+  --lan-host ${LAN_HOST} \
+  --max-tokens-hint ${MAX_TOKENS_HINT} \
+  --params ${PROXY_PARAMS}
+Restart=always
+RestartSec=5
+KillSignal=SIGTERM
+KillMode=mixed
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target

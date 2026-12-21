@@ -1,6 +1,12 @@
 #!/bin/bash
 # llama-server watchdog — detects zombie child processes and stuck health endpoint
 # Runs every 30s via systemd timer.
+#
+# SAFETY (2026-12-21): this used to SIGKILL by process name, which matches
+# EVERY llama-server on the box by name -- including the Muse Glimmer production
+# server on another port. A SIGKILL also leaks VRAM that WSL2 cannot reclaim
+# without `wsl --shutdown` (cost us 21 GB once). It now restarts via systemctl,
+# which kills only this unit's cgroup and honours KillSignal=SIGTERM.
 
 HEALTH_URL="http://localhost:8080/health"
 CONF="{{HOME}}/llama-server.conf"
@@ -17,10 +23,11 @@ if ! systemctl is-active --quiet "$SERVICE"; then
 fi
 
 # Check 1: Multiple llama-server processes = zombie child from CUDA crash
-PROC_COUNT=$(pgrep -c -x llama-server 2>/dev/null || echo 0)
+PROC_COUNT=$(systemctl show -p MainPID --value "$SERVICE" >/dev/null 2>&1 && \
+    systemd-cgls -u "$SERVICE.service" --no-pager 2>/dev/null | grep -c llama-server || echo 0)
 if [ "$PROC_COUNT" -gt 1 ]; then
     echo "$(date): WATCHDOG: Detected $PROC_COUNT llama-server processes. Killing all."
-    pkill -9 -x llama-server
+    systemctl restart "$SERVICE"
     exit 1
 fi
 
@@ -49,12 +56,12 @@ case "$HTTP_CODE" in
             fi
         fi
         echo "$(date): WATCHDOG: Health 503 for >5min — model load stuck. Killing."
-        pkill -9 -x llama-server
+        systemctl restart "$SERVICE"
         exit 1
         ;;
     *)
         echo "$(date): WATCHDOG: Health check failed (HTTP $HTTP_CODE). Killing."
-        pkill -9 -x llama-server
+        systemctl restart "$SERVICE"
         exit 1
         ;;
 esac

@@ -1,0 +1,34 @@
+[Unit]
+Description=Muse Glimmer 1.5 30B (llama.cpp, DFlash2 n_max=20, vision) on GPU 0
+Documentation=file:///home/matilda/git/wsl-llm/docs/MUSE_GLIMMER_15.md
+After=network-online.target
+Wants=network-online.target
+# Never co-exist with the superseded stacks: they take the same GPU/VRAM.
+Conflicts=llama-server.service qwen38-vision.service
+
+[Service]
+Type=simple
+User=matilda
+Group=matilda
+EnvironmentFile=/home/matilda/muse-glimmer.conf
+Environment=PATH=/usr/local/cuda-12.6/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+Environment=LD_LIBRARY_PATH=/usr/local/cuda-12.6/lib64:/usr/lib/wsl/lib
+# WSL2 exposes the GPU as /dev/dxg; on a cold boot it can appear after us.
+ExecStartPre=/bin/bash -c 'for i in $(seq 1 60); do [ -e /dev/dxg ] && exit 0; sleep 1; done; echo "/dev/dxg never appeared" >&2; exit 1'
+ExecStart=/home/matilda/git/wsl-llm/scripts/serve-muse-glimmer.sh ${MODE}
+# Confirm it actually DECODES. /health lies under WDDM eviction -- it keeps
+# answering 200 while decode collapses ~700x. Warn loudly, do not restart-loop.
+ExecStartPost=/home/matilda/git/wsl-llm/scripts/muse-readycheck.sh
+
+Restart=on-failure
+RestartSec=15
+TimeoutStartSec=900
+# A SIGKILL on this process leaks VRAM that WSL2 cannot reclaim without a full
+# `wsl --shutdown` (cost us 21 GB once). Rather hang on stop than leak.
+KillSignal=SIGTERM
+KillMode=mixed
+TimeoutStopSec=180
+SendSIGKILL=no
+
+[Install]
+WantedBy=multi-user.target

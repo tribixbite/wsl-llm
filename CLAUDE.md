@@ -110,10 +110,13 @@ llm info                # System info (GPU, PCIe, engines)
 
 | Service | Port | Description |
 |---------|------|-------------|
-| `llama-server` | 8080 | Madreag turboquant inference server (Qwen 3.6, turbo3 KV, 262k ctx) |
+| **`muse-glimmer`** ⭐ | 18020 | **PRODUCTION** — Muse Glimmer 1.5 on GPU 0 (llama.cpp, DFlash2 n_max=20, vision) |
+| **`muse-monitor`** ⭐ | 8090 | **PRODUCTION** — llm-monitor proxy + dashboard, LAN-facing |
+| ~~`llama-server`~~ | 8080 | **MASKED 2026-12-21** — Qwen 3.6 turboquant; would fight for GPU 0 at boot |
+| ~~`qwen38-vision`~~ | — | **MASKED 2026-12-21** — Qwen3.8 vision on GPU 1 |
 | `litellm` | 4000 | LiteLLM OpenAI-compatible proxy + admin UI |
 | `cloudflared` | — | Cloudflare tunnel (optional) |
-| `llama-server-watchdog` | — | Auto-restarts on CUDA crashes (timer) |
+| ~~`llama-server-watchdog`~~ | — | **MASKED 2026-12-21** — its `pkill -9 -x llama-server` matched the Muse server too, and SIGKILL leaks WSL2 VRAM |
 | `litellm-pg` (Docker) | 5434 | PostgreSQL for LiteLLM |
 | `open-webui` (Docker) | 3000 | ChatGPT-like web interface (--network host) |
 | `mcpo` (Docker) | 8000 | MCP-to-OpenAPI bridge for Open WebUI |
@@ -293,7 +296,7 @@ install -m 0755 build/bin/llama-server ~/llama-cpp-turboquant/llama-server
 
 ## Reference Docs
 
-- `docs/MUSE_GLIMMER_15.md` — ⭐ **CURRENT PRODUCTION: Muse Glimmer 1.5 30B** (Meta, Dec 2026). 83.1% pass@2, **143.8 t/s**, 131k ctx, vision + unlimited multi-image. Why **NVFP4 is wrong on Ampere** (measured 35% slower — use Unsloth `UD-Q4_K_XL`), DFlash2 = 2.54x and `--spec-draft-n-max 20` is a further **+54%**, sampling top_k **64**, and the faster-backend survey (ExLlamaV3 loses 2.7x on drafting)
+- `docs/MUSE_GLIMMER_15.md` — ⭐ **CURRENT PRODUCTION: Muse Glimmer 1.5 30B** (Meta, Dec 2026). 83.1% pass@2, **143.8 t/s**, 131k ctx, vision + unlimited multi-image. Why **NVFP4 is wrong on Ampere** (measured 35% slower — use Unsloth `UD-Q4_K_XL`), DFlash2 = 2.54x and `--spec-draft-n-max 20` is a further **+54%**, sampling top_k **64**, the faster-backend survey (ExLlamaV3 loses 2.7x on drafting), and the **systemd** setup (`muse-glimmer` + `muse-monitor`; `SendSIGKILL=no` because SIGKILL leaks WSL2 VRAM)
 - `docs/QWEN38_PRODUCTION_SPEC.md` — ⚠️ **SUPERSEDED** by Muse Glimmer; kept as the Qwen3.8 record + rollback recipe (`MAX_SEQS=1` trap, multi-image `MM_IMAGES=8`)
 - `docs/QWEN38_RESULTS.md` — Qwen3.8-27B measured matrix: throughput, quality, vision, dead ends
 - `docs/WINDOWS_HANDOFF.md` — Prioritized task list for a Windows-side agent (power caps, TP=2, engine bake-off)
