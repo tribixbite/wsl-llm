@@ -19,3 +19,6 @@ muse15-NVFP4-plain	json	37.82	331	800	21.48
 PROD-gpu0-proxy-131k	prose	77.10	161	800	10.54
 PROD-gpu0-proxy-131k	code	104.96	272	800	7.89
 PROD-gpu0-proxy-131k	json	112.24	256	800	7.38
+PROD-gpu0-draft20-131k	prose	68.86	233	800	11.85
+PROD-gpu0-draft20-131k	code	174.95	270	800	4.84
+PROD-gpu0-draft20-131k	json	187.69	279	800	4.54

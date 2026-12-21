@@ -22,6 +22,13 @@ GPU="${GPU:-1}"                 # GPU 1 = experiment lane; GPU 0 runs production
 PORT="${PORT:-8091}"
 CTX="${CTX:-131072}"
 NGL="${NGL:-99}"
+# DFlash2 draft depth. llama.cpp defaults to 3, which leaves ~54% on the table.
+# Measured sweep on one 3090 (avg of prose/code/json decode t/s):
+#   3 -> 97.4 | 5 -> 117.6 | 8 -> 128.5 | 12 -> 131.6 | 16 -> 145.4
+#   20 -> 150.2 (peak) | 24 -> 145.7 | 32 -> 142.2
+# Deeper drafting helps structured output most (json 109 -> 206 t/s) and slightly
+# HURTS prose (76 -> 68), which drafts poorly. 20 is the overall optimum.
+DRAFT_N="${DRAFT_N:-20}"
 
 QUANT="${QUANT:-UD-Q4_K_XL}"          # UD-Q4_K_XL (default) | NVFP4 | UD-Q3_K_XL ...
 MODEL="$D/Muse-Glimmer-1.5-30B-$QUANT.gguf"
@@ -45,13 +52,13 @@ ARGS=(
 
 case "$MODE" in
   both)   ARGS+=( --mmproj "$MMPROJ" --no-mmproj-offload
-                  -md "$DRAFT" --spec-type draft-dflash2 ) ;;
-  fast)   ARGS+=( --no-mmproj -md "$DRAFT" --spec-type draft-dflash2 ) ;;
+                  -md "$DRAFT" --spec-type draft-dflash2 --spec-draft-n-max "$DRAFT_N" ) ;;
+  fast)   ARGS+=( --no-mmproj -md "$DRAFT" --spec-type draft-dflash2 --spec-draft-n-max "$DRAFT_N" ) ;;
   vision) ARGS+=( --mmproj "$MMPROJ" ) ;;
   text)   ARGS+=( --no-mmproj ) ;;
   *) echo "unknown mode: $MODE" >&2; exit 1 ;;
 esac
 
-echo "== Muse Glimmer 1.5 30B | quant=$QUANT mode=$MODE gpu=$GPU port=$PORT ctx=$CTX =="
+echo "== Muse Glimmer 1.5 30B | quant=$QUANT mode=$MODE gpu=$GPU port=$PORT ctx=$CTX draft_n=$DRAFT_N =="
 printf '%q ' "$BIN" "${ARGS[@]}"; echo
 exec env CUDA_VISIBLE_DEVICES="$GPU" "$BIN" "${ARGS[@]}"

@@ -88,6 +88,53 @@ failing to load and then emitting one repeated token.
 Companions: `dflash-…-Q4_K_M.gguf` **1.88 GB** (drafter),
 `mmproj-…-Q8_0.gguf` **2.06 GB** / `-BF16.gguf` 3.85 GB (vision projector).
 
+## Faster-backend survey (2026-12-21) — llama.cpp wins, decisively
+
+Checked every alternative runtime. **The biggest win was inside llama.cpp itself**
+(draft depth, +54%); no other backend is close on this hardware.
+
+| Backend | Muse Glimmer 1.5 support | Usable on a 3090? | Measured / reported |
+|---|---|---|---|
+| **llama.cpp + DFlash2(20)** ⭐ | full: text, vision, video, drafter | **yes** | **143.8 t/s prod / 150.2 peak** (ours) |
+| ExLlamaV3 1.7.4 | full: `muse_glimmer.py`, vision, `muse_glimmer_assistant.py` DFlash2 | yes | **52.8 t/s** (3090 field report) |
+| vLLM 0.36+ | yes, but NVFP4 or BF16 only | **no** | — |
+| SGLang | yes upstream | **no** (same quant problem) | — |
+| Transformers | day-0, incl. drafter | yes, but slow | not competitive |
+
+### ExLlamaV3 — the only real contender, and it loses on drafting
+ExLlamaV3 genuinely supports this model (`architecture/muse_glimmer.py`, a quantized
+vision tower, and `muse_glimmer_assistant.py` implementing Meta's "assistant" as a
+DFlash2 drafter). EXL3 quants exist at 2.5–6.0 bpw plus EXL3 drafters. There is even
+an **RTX 3090 field report** (exllamav3 #805, 2026-12-19) confirming it loads with
+vision + drafter in 20.40 GiB at 262k ctx. Its numbers, 500-token completions, warm:
+
+| config | decode t/s | acceptance |
+|---|---:|---:|
+| no drafter | 48.6 | — |
+| default (15 + dynamic gate) | **52.8** | 39% |
+| `num_draft_tokens=3` | 55.6 | 48% |
+| best-case prompt (count 1→100) | 139.9 | 52% |
+
+Read against ours on the same GPU:
+
+- **Undrafted, ExLlamaV3 is ~27% faster than llama.cpp** (48.6 vs our 38.4) — EXL3's
+  kernels really are better at plain decode.
+- **Drafted, llama.cpp is ~2.7× faster** (143.8 vs 52.8). Their DFlash2 adds only
+  **+8.6%** (48.6 → 52.8) where ours adds **+291%** (38.4 → 150.2).
+
+Their DFlash2 integration is simply immature: acceptance 39%, and it was still being
+fixed — PR **#803** ("bypass target lm_head pre_scale/softcap", +28–63% on Muse
+Glimmer 1.5, verified lossless on HumanEval/GSM8K) landed only after that report.
+Even granting the full +63%, EXL3 would reach ~86 t/s, still far behind 143.8; and its
+*best-case cherry-picked* prompt (139.9) is merely our average. **Not worth migrating.**
+Revisit only if DFlash2 breaks in llama.cpp, since EXL3 is the faster undrafted engine.
+
+### vLLM and SGLang remain blocked
+Both support the architecture upstream, but neither can load a 4-bit checkpoint on
+Ampere: NVFP4 needs Blackwell, BF16 is 59.6 GB, Meta's packed INT4 has no loader, and
+**no AWQ/GPTQ quant of 1.5 exists** (only a W4A16 of the older 1.0). SGLang's generic
+~7% edge over llama.cpp is irrelevant without the 2.5× drafter.
+
 ## Engine: llama.cpp, not vLLM
 
 **vLLM cannot serve this model on a 3090.** Its only loadable 4-bit checkpoint is
@@ -170,12 +217,42 @@ ctx 32768, `--parallel 1`, Meta sampling (temp 1.0 / top_p 0.95 / top_k 64),
 `reasoning_effort=low`, streaming, `decode_TPS = completion_tokens / (wall − ttft)`,
 800-token generations. Harness: `bench/stream_bench.py --preset muse`.
 
+### ⭐ Draft depth is worth +54% — `--spec-draft-n-max 20`
+
+llama.cpp defaults DFlash2 to **n_max=3** while the drafter's own `block_size` is 16.
+Raising it is the single largest free win found on this model. Full sweep, GPU 1,
+same config otherwise:
+
+| `--spec-draft-n-max` | prose | code | json | **avg** |
+|---:|---:|---:|---:|---:|
+| 3 *(llama.cpp default)* | 76.4 | 106.3 | 109.5 | 97.4 |
+| 5 | 76.4 | 145.3 | 131.2 | 117.6 |
+| 8 | 73.6 | 138.4 | 173.4 | 128.5 |
+| 12 | 69.4 | 162.0 | 163.4 | 131.6 |
+| 16 | 67.5 | 162.7 | 206.0 | 145.4 |
+| **20** ⭐ | 72.3 | 186.8 | 191.5 | **150.2** |
+| 24 | 71.9 | 160.5 | 204.6 | 145.7 |
+| 32 | 76.2 | 160.2 | 190.2 | 142.2 |
+
+**20 is the optimum (+54% over the default)**, and it degrades past that as wasted
+draft work outweighs the acceptance gain. The benefit is very uneven by workload:
+**code +76% and json +75%, while prose barely moves** — predictable, structured output
+drafts well; prose does not. Since this box is used for coding, that is the right
+trade. `DRAFT_N` in `scripts/serve-muse-glimmer.sh` defaults to 20.
+
+**Quality is unaffected.** Re-running the full aider benchmark at n_max=20 gave
+**81.7% pass@2 vs 83.1%** at n_max=3 — identical pass@1 (46.5% both), a
+one-exercise difference at n=71, which is ~0.3 SE at temp 1.0 and therefore noise,
+with 100% well-formed and 0 malformed in both runs. Seconds per case fell 41.2 → 35.6.
+Treat the two as tied, not as a proven regression *or* a proven identity.
+
 ### Throughput
 
 | Config | prose | code | json | **avg** | VRAM |
 |---|---:|---:|---:|---:|---:|
-| Q4_K_XL + DFlash2, no vision | 75.4 | 107.3 | 109.7 | **97.5** | 18.6 GB |
-| **Q4_K_XL + DFlash2 + vision** ⭐ | 74.3 | 104.9 | 104.4 | **94.6** | 18.6 GB |
+| **Q4_K_XL + DFlash2(20) + vision, 131k** ⭐ | 68.9 | 175.0 | 187.7 | **143.8** | 18.9 GB |
+| Q4_K_XL + DFlash2(3), no vision | 75.4 | 107.3 | 109.7 | 97.5 | 18.6 GB |
+| Q4_K_XL + DFlash2(3) + vision | 74.3 | 104.9 | 104.4 | 94.6 | 18.6 GB |
 | NVFP4 + DFlash2 + vision | 48.9 | 67.0 | 69.4 | 61.7 | 18.5 GB |
 | Q4_K_XL + vision, no drafter | 39.1 | 39.0 | 38.8 | 39.0 | 18.5 GB |
 | Q4_K_XL plain | 38.5 | 38.5 | 38.2 | 38.4 | 16.2 GB |
@@ -198,27 +275,56 @@ CUDA MMQ kernels. So NVFP4 on sm_86 costs ~35% exactly where speculative decodin
 supposed to pay off — on top of being a larger file (16.36 vs 15.69 GB) with lower
 QAT fidelity (96.59% vs 99.90%). **Use `UD-Q4_K_XL`.**
 
-### Vision
+### Vision and multi-image
+
 Verified end-to-end: read `GLIMMER-VISION-8823` from a generated PNG correctly in
 **6.1 s** (97 completion tokens) at `temperature 0.3` (OCR-style tasks want low temp).
-Note llama.cpp caps image tokens at 1024 by default though the model supports 4096 —
-raise with `--image-max-tokens` if detailed/high-resolution images matter.
+
+**Multi-image input: yes, and with no engine-imposed cap.** Unlike vLLM — where
+`--limit-mm-per-prompt` defaulted to `{"image":{"count":1}}` and silently rejected any
+2-image prompt until we raised it — **llama.cpp has no per-prompt image-count limit
+at all**. The only ceiling is context. Measured through the production proxy:
+
+| images | result | time | prompt tokens | ~tokens/image |
+|---:|---|---:|---:|---:|
+| 1 | correct | 6.1 s | 294 | — |
+| 3 | 3/3 correct | 13.9 s | 460 | ~98 |
+| 4 | 4/4 correct | 16.5 s | 566 | ~98 |
+| 8 | 8/8 correct | 32.0 s | 958 | ~98 |
+| 16 | **16/16 correct** | 50.6 s | 1406 | ~87 |
+
+At ~90 tokens/image against a 131,072 context, well over a thousand images fit in
+principle; 16 were read without a single mistake. Per-image cost scales linearly and
+accuracy did not degrade with count.
+
+Relevant knobs: llama.cpp caps image tokens at **1024 by default though the model
+supports 4096** — raise with `--image-max-tokens` for detailed or high-resolution
+images (costs VRAM and prefill). `--image-min-tokens` and `--mtmd-batch-max-tokens`
+tune the floor and the encode batch.
+
+**Image output: not supported, and cannot be.** Muse Glimmer 1.5 is
+`image-text-to-text` — images and video in, text only out. There is no image
+generation path, in this model or in llama.cpp. For "out" in the plumbing sense, the
+monitor proxy does capture and persist every inbound image: verified 300 images on
+disk under `~/.local/share/llm-monitor/images`, 9,560 of 10,091 logged requests
+carrying images, and the 16-image request stored all 16.
 
 ### Versus the Qwen3.8-27B server it would replace
 
 | | Muse Glimmer 1.5 (GPU 1) | Qwen3.8-27B (GPU 0, production) |
 |---|---:|---:|
-| avg decode | 94.6 t/s | **107.4 t/s** |
-| code decode | 104.9 t/s | **119.8 t/s** |
+| avg decode | **143.8 t/s** | 107.4 t/s |
+| code decode | **175.0 t/s** | 119.8 t/s |
 | Engine | llama.cpp 13562 | vLLM 0.28 W4A16+MTP |
 | Context | **1,048,576** | 65,536 as configured |
 | Vision | yes (−3%) | yes (−9%) |
 | DeepSWE v1.1 | **74.1** | 49.1 |
 | Terminal-Bench 4.1 | **34.9** | 5.6 |
 
-Qwen3.8 is ~12% faster; Muse Glimmer 1.5 is far stronger per Meta's benchmarks and has
-16× the context. For agentic/coding work the token-efficiency alone (68% fewer output
-tokens per task than Qwen4-35B-A3B) should more than repay 12% decode speed.
+With draft depth tuned, Muse Glimmer 1.5 is now **faster as well as stronger** — it
+beats the Qwen3.8 stack by 34% on average and 46% on code, with 16× the context. The
+earlier "~12% slower" trade no longer applies; that was at llama.cpp's default draft
+depth of 3.
 
 ### Quality (aider polyglot) — **83.1% pass@2**
 
@@ -267,6 +373,7 @@ same host, same port, same no-auth proxy — only the model name changed.
 | Model name | **`muse-glimmer-1.5`** |
 | Context | **131072** |
 | Recommended max_tokens | 4000 (min 1000) |
+| DFlash2 draft depth | **20** (`--spec-draft-n-max`) |
 | API key | none (`not-needed`) |
 | Backend | llama.cpp build 13562 |
 
@@ -279,11 +386,11 @@ Measured **through the proxy** at 131k context on GPU 0:
 
 | | prose | code | json | **avg** |
 |---|---:|---:|---:|---:|
-| production path | 77.1 | 105.0 | 112.2 | **98.1 t/s** |
+| production, draft depth **20** ⭐ | 68.9 | 175.0 | 187.7 | **143.8 t/s** |
+| production, draft depth 3 (before tuning) | 77.1 | 105.0 | 112.2 | 98.1 t/s |
 
-VRAM 18.86 / 24.5 GB — 5.7 GB headroom. Note this is *faster* than the GPU 1
-measurement (94.6) despite 4× the context, so the 131k context costs nothing
-measurable; the GPU 1 figure was the slower of the two cards.
+VRAM 18.91 / 24.5 GB — 5.7 GB headroom. The 131k context costs nothing measurable:
+this beats the 32k GPU 1 figure, since only 13 of 52 layers hold a growing KV cache.
 
 ### Verified end-to-end
 - timed text generation via proxy — 0.97 s

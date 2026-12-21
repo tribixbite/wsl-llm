@@ -293,7 +293,7 @@ install -m 0755 build/bin/llama-server ~/llama-cpp-turboquant/llama-server
 
 ## Reference Docs
 
-- `docs/MUSE_GLIMMER_15.md` — ⭐ **CURRENT PRODUCTION: Muse Glimmer 1.5 30B** (Meta, Dec 2026). 83.1% pass@2, 98.1 t/s, 131k ctx, vision. Why **NVFP4 is wrong on Ampere** (measured 35% slower — use Unsloth `UD-Q4_K_XL`), DFlash2 = 2.54×, sampling top_k **64**
+- `docs/MUSE_GLIMMER_15.md` — ⭐ **CURRENT PRODUCTION: Muse Glimmer 1.5 30B** (Meta, Dec 2026). 83.1% pass@2, **143.8 t/s**, 131k ctx, vision + unlimited multi-image. Why **NVFP4 is wrong on Ampere** (measured 35% slower — use Unsloth `UD-Q4_K_XL`), DFlash2 = 2.54x and `--spec-draft-n-max 20` is a further **+54%**, sampling top_k **64**, and the faster-backend survey (ExLlamaV3 loses 2.7x on drafting)
 - `docs/QWEN38_PRODUCTION_SPEC.md` — ⚠️ **SUPERSEDED** by Muse Glimmer; kept as the Qwen3.8 record + rollback recipe (`MAX_SEQS=1` trap, multi-image `MM_IMAGES=8`)
 - `docs/QWEN38_RESULTS.md` — Qwen3.8-27B measured matrix: throughput, quality, vision, dead ends
 - `docs/WINDOWS_HANDOFF.md` — Prioritized task list for a Windows-side agent (power caps, TP=2, engine bake-off)

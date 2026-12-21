@@ -1,0 +1,26 @@
+- dirname: 2026-12-21-04-14-44--3090-muse-glimmer-1.5-q4kxl-dflash2-draft20
+  test_cases: 71
+  model: muse-glimmer-1.5
+  edit_format: whole
+  commit_hash: 3408e7e
+  pass_rate_1: 46.5
+  pass_rate_2: 81.7
+  pass_num_1: 33
+  pass_num_2: 58
+  percent_cases_well_formed: 100.0
+  error_outputs: 0
+  num_malformed_responses: 0
+  num_with_malformed_responses: 0
+  user_asks: 0
+  lazy_comments: 0
+  syntax_errors: 0
+  indentation_errors: 0
+  exhausted_context_windows: 0
+  prompt_tokens: 140143
+  completion_tokens: 241271
+  test_timeouts: 0
+  total_tests: 71
+  command: aider --model openai/muse-glimmer-1.5
+  date: 2026-12-21
+  versions: aider_multi.py-1.0
+  seconds_per_case: 35.6
