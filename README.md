@@ -13,9 +13,9 @@ See [docs/MUSE_GLIMMER_15.md](docs/MUSE_GLIMMER_15.md) for the full measured rec
 
 ## Where this actually lands vs. frontier models
 
-**Read the caveat before the numbers.** Our aider score is **not** comparable to the
-published leaderboard, and the honest comparison is less flattering than the raw
-number suggests.
+Our aider score is now measured on the **official 225-exercise diff-format harness**
+(**74.2% pass@2**), so it is directly comparable to the published leaderboard. The
+earlier 83.1% came from an easier in-house harness and overstated us by 8.9 points.
 
 ### Artificial Analysis Intelligence Index v5.1 — the one apples-to-apples source
 
@@ -62,41 +62,57 @@ Two corrections this surfaced, both worth stating plainly:
 Where it *does* hold its own is vision: **MMMU-Pro 80.3** vs Opus 5.5 (max) 87.7 —
 a far smaller gap than the general index, for a model you run locally for free.
 
-### Our aider polyglot score, and why you can't put it on the leaderboard
+### Our aider polyglot score — now measured on the real harness
 
-| | our run | aider leaderboard |
-|---|---|---|
-| **pass@2** | **83.1%** | — |
-| edit format | **whole file** | **diff** (harder) |
-| languages | python, javascript | 6 languages |
-| exercises | **71** | **225** |
-| well-formed | 100.0% | — |
+We ran the **official** `aider/benchmark/benchmark.py` over all **225 exercises in diff
+format** (aider `0.86.3.dev`, commit `5dc9490`, `--tries 2`, `reasoning_effort medium`).
+This one *is* leaderboard-comparable — same harness, same exercise set, same edit format.
 
-Three reasons the 83.1% is inflated relative to a leaderboard entry: whole-file editing
-is substantially easier than diff; the four languages we skipped include the harder
-ones; and our two-language split hides a **24-point spread** (javascript 94.6% vs
-python 70.6%) that a 6-language average would expose. Treat 83.1% as valid for
-**engine-vs-engine comparison on identical footing** — which is what we built it for —
-and not as a frontier ranking.
+| | official 225 / diff | house 71 / whole |
+|---|---:|---:|
+| **pass@2** | **74.2%** | 83.1% |
+| pass@1 | 23.6% | 46.5% |
+| edit format | **diff** | whole file |
+| languages | **all 6** | python, javascript |
+| exercises | **225** | 71 |
+| well-formed | 99.6% | 100.0% |
+| s/case | 64.3 | 41.2 |
 
-**And the leaderboard itself is frozen.** It tops out at `gpt-5 (high)` 88.0% with no
-Claude past Opus 4, no Gemini 3, no GPT-5.5+. So the question "is this better than Opus
-4.6 but worse than 4.8?" **cannot be answered on aider at all** — none of those models
-has a published aider score, and AA has rotated Opus 4.6/4.7/4.8 off its current board
-too. For reference only, these are the frozen leaderboard's nearest entries:
+**The whole-file harness was inflating us by 8.9 points** — close to the ~10 points
+estimated before the run, and now measured rather than guessed. Use **74.2%** for any
+external comparison; the 71-exercise whole-file number remains valid only for
+**engine-vs-engine A/B on identical footing**, which is what it was built for.
 
-| model | pass@2 | format |
-|---|---:|---|
-| gpt-5 (high) | 88.0% | diff |
-| o3-pro (high) | 84.9% | diff |
-| gemini-2.5-pro (32k think) | 83.1% | diff-fenced |
-| *(our run — not comparable)* | *83.1%* | *whole* |
-| o3 (high) | 81.3% | diff |
-| claude-opus-4 (32k thinking) | 72.0% | diff |
+Note the pass@1 collapse (46.5% → 23.6%): diff format is where it hurts. The model
+nearly always *emits* a well-formed SEARCH/REPLACE block (99.6%), but first-try
+correctness against the stricter format and four additional languages is far lower.
+The second try recovers most of it — so **report pass@2, and always allow two tries**.
 
-To get a number that *is* comparable, run the full 225 exercises in diff format — the
-harness already supports all six languages. That is the single cheapest fix to this
-whole section.
+On the frozen leaderboard, 74.2% would sit above `claude-opus-4 (32k thinking)` (72.0%)
+and below `o3 (high)` (81.3%) — for a 30B model running on one 24 GB consumer card.
+
+### Cross-checked against an independent run of the same model
+
+A community run of Muse Glimmer 1.5 on a **different stack** (vLLM + NVFP4 + "basalt"
+drafter, same 225/diff/medium) scored **73.3%**. Ours: **74.2%**. That is a
+**0.9-point / 2-exercise gap — a tie**, and it is the useful result: the quant and
+engine do not meaningfully change this model's coding accuracy.
+
+| | ours (llama.cpp Q4_K_XL + DFlash2) | community (vLLM NVFP4 + basalt) |
+|---|---:|---:|
+| pass@2 | **74.2%** | 73.3% |
+| pass@1 | 23.6% | 25.8% |
+| well-formed | 99.6% | 99.6% |
+| `user_asks` | 158 | 160 |
+| completion tok/case | 3,722 | 3,845 |
+| prompt tok/case | 13,302 | 16,419 |
+| **s/case** | **64.3** | 108.2 |
+
+Where the stacks *do* differ is speed: **64.3 vs 108.2 s/case — 1.68× faster**, four
+hours instead of nearly seven for the same 225 exercises at the same accuracy. The
+near-identical `completion_tokens` confirms both ran genuine `medium` effort, so the
+time difference is throughput, not thinking budget — consistent with
+[NVFP4 being the wrong quant on Ampere](docs/MUSE_GLIMMER_15.md).
 
 ---
 

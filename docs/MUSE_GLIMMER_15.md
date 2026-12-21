@@ -416,11 +416,16 @@ beats the Qwen3.8 stack by 34% on average and 46% on code, with 16× the context
 earlier "~12% slower" trade no longer applies; that was at llama.cpp's default draft
 depth of 3.
 
-### Quality (aider polyglot) — **83.1% pass@2**
+### Quality, house harness (aider polyglot, whole-file) — **83.1% pass@2**
+
+> **For external comparison use the 74.2% from the official 225/diff run below.**
+> This section is the *house* harness: 71 exercises, 2 languages, whole-file editing.
+> It exists to A/B engines and configs on identical footing, and it is measurably
+> easier than the leaderboard harness — by **8.9 points**, now measured.
 
 python + javascript, n=71, `reasoning_effort=medium`, temp 1.0 / top_p 0.95 / top_k 64,
 2 attempts, whole-file edit format — the same shape as the Qwen3.8 run that scored
-77.0%, so the two are directly comparable.
+77.0%, so those two are directly comparable to each other.
 
 | Language | n | pass@1 | pass@2 | avg s/ex |
 |---|---:|---:|---:|---:|
@@ -442,8 +447,10 @@ grep, hangman, paasio, pov, rest-api, tree-building, wordy; javascript lost only
 affine-cipher and palindrome-products.
 
 For reference, the community run the user shared (NVFP4 on an RTX 5090, `xhigh`
-effort, all 225 cases) scored **77.8% pass@2** at 237.7 s/case. Ours is a 71-case
-subset at `medium`, so not a like-for-like comparison — but it is not worse.
+effort, all 225 cases) scored **77.8% pass@2** at 237.7 s/case. That is *not*
+comparable to this 71-case whole-file run — and now it does not need to be, since we
+have our own 225/diff number (**74.2%**) measured on the same harness. Against that,
+the 5090 `xhigh` run is **+3.6 points for 3.7x the wall time per case**.
 
 > ⚠️ This run initially scored **0% on every python exercise**. The cause was the
 > harness, not the model: `--py` defaulted to `/usr/bin/python3`, which has no
@@ -451,6 +458,63 @@ subset at `medium`, so not a like-for-like comparison — but it is not worse.
 > `05694cf`, which also preflights each language's test runner and aborts loudly
 > rather than reporting a plausible-looking 0%. Same class of bug as the cpp/java
 > temp-dir naming issue. **Never accept a 0% language without checking the runner.**
+
+### Official 225-exercise diff run — **74.2% pass@2** (the comparable number)
+
+Run 2026-12-21 on the **real** `aider/benchmark/benchmark.py`, all 225 exercises, diff
+format, 6 languages, `--tries 2`, `--threads 1`, `reasoning_effort medium`, aider
+`0.86.3.dev` @ commit `5dc9490` — the same harness *and the same aider commit* as the
+community basalt run below, so the two are directly comparable.
+
+```yaml
+- dirname: 2026-12-21-12-38-59--muse-glimmer-1.5-q4kxl-dflash2-diff-225
+  test_cases: 225
+  model: openai/muse-glimmer-1.5
+  edit_format: diff
+  commit_hash: 5dc9490
+  reasoning_effort: medium
+  pass_rate_1: 23.6
+  pass_rate_2: 74.2
+  pass_num_1: 53
+  pass_num_2: 167
+  percent_cases_well_formed: 99.6
+  error_outputs: 2
+  num_malformed_responses: 1
+  num_with_malformed_responses: 1
+  user_asks: 158
+  lazy_comments: 1
+  syntax_errors: 0
+  indentation_errors: 0
+  exhausted_context_windows: 0
+  prompt_tokens: 2992846
+  completion_tokens: 837553
+  test_timeouts: 0
+  total_tests: 225
+  command: aider --model openai/muse-glimmer-1.5
+  date: 2026-12-21
+  versions: 0.86.3.dev
+  seconds_per_case: 64.3
+  total_cost: 0.0000
+```
+
+Total wall time **4.02 h** (251 min) on one RTX 3090 at 250 W, $0.00.
+
+**This supersedes the 83.1% whole-file figure for all external comparison.** The
+measured inflation is **8.9 points** (83.1 → 74.2), against the ~10 points estimated
+from the community run before we had our own — so the estimate was sound, and is now
+replaced by a measurement.
+
+The interesting detail is **where** the loss lands. pass@1 falls much harder than
+pass@2 (46.5% → 23.6%, vs 83.1% → 74.2%). Format compliance is not the problem —
+99.6% of cases emit a well-formed SEARCH/REPLACE block, 1 malformed response in 225.
+What diff format costs is *first-try* correctness: the model must locate exact
+pre-existing text rather than rewrite the file wholesale. The second attempt, which
+sees the test failure, recovers most of it. **Always run `--tries 2` and report pass@2.**
+
+`user_asks` jumped from 0 (whole-file) to **158 of 225**. This is a property of the
+diff prompt, not of our stack — the community run on a completely different engine got
+**160**, within two cases. Each one costs an extra round trip, which is part of why
+s/case nearly doubled even though completion tokens per case went *down* slightly.
 
 ### Community reference runs on the official 225-exercise harness
 
@@ -502,12 +566,36 @@ So the full 14.1x gap between the xhigh report and our run decomposes cleanly:
 **4.65x (xhigh vs medium) × 3.04x (their harness vs ours) = 14.1x**, against an
 observed 503.4 / 35.6 = 14.14x.
 
-**3. It calibrates how inflated our whole-file number is.** The same model on the real
-diff harness scores **73.3% pass@2** vs our **81.7-83.1%** — roughly a **10-point**
-penalty for diff format plus four harder languages. Their quant and engine differ
-(NVFP4 on vLLM vs our Q4_K_XL on llama.cpp), so this is not a clean format-only
-measurement, but it is the best estimate we have, and it points the same way as the
-caveat in the README: **our 83.1% is not a leaderboard-comparable figure.**
+**3. It calibrated how inflated our whole-file number was — and we have since measured
+it directly.** The basalt run scored **73.3% pass@2** against our whole-file
+**81.7-83.1%**, implying a ~10-point penalty for diff format plus four harder
+languages. Our own 225/diff run (above) came in at **74.2%**, an **8.9-point** drop —
+so the estimate was close, and is now superseded by a direct measurement.
+
+**The two 225/diff runs agree to within 0.9 points (2 exercises) — a tie.** Same model,
+same harness, same aider commit, same effort, completely different engine and quant:
+
+| | ours (llama.cpp Q4_K_XL + DFlash2 n_max=20) | community (vLLM NVFP4 + basalt) |
+|---|---:|---:|
+| pass_rate_2 | **74.2** | 73.3 |
+| pass_rate_1 | 23.6 | 25.8 |
+| percent_cases_well_formed | 99.6 | 99.6 |
+| num_malformed_responses | 1 | 1 |
+| user_asks | 158 | 160 |
+| completion tok/case | 3,722 | 3,845 |
+| prompt tok/case | 13,302 | 16,419 |
+| **seconds_per_case** | **64.3** | 108.2 |
+| total wall | **4.02 h** | 6.76 h |
+
+The conclusion worth keeping: **quant and engine do not meaningfully change this
+model's coding accuracy — they change its speed.** We are **1.68x faster per case** at
+the same score, which is consistent with the separately-measured finding that
+[NVFP4 is the wrong quant on Ampere](#why-nvfp4-loses-confirmed-by-measurement) and that DFlash2
+at `n_max=20` is worth +291% where basalt-style drafting on vLLM is worth far less.
+
+One caveat on the speed comparison: their run was on different hardware (an NVFP4 stack
+implies Blackwell), so the 1.68x is *stack vs stack*, not engine-vs-engine on identical
+silicon. The accuracy tie is the robust result; the speed figure is indicative.
 
 ### Exact aider command (both runs)
 
