@@ -315,7 +315,16 @@ def _connect_info():
                 model = mid
         except Exception:
             pass
-    samp = SERVER_PARAMS or {"temperature": "1.0", "top_p": "0.95", "top_k": "20"}
+    # Sampling defaults are model-family specific. Muse Glimmer wants top_k 64
+    # (Meta official: temp 1.0 / top_p 0.95 / top_k 64); Qwen wants top_k 20.
+    # Advertising the wrong one makes every client that trusts /api/connect
+    # sample the model incorrectly.
+    if SERVER_PARAMS:
+        samp = SERVER_PARAMS
+    elif "glimmer" in (model or "").lower():
+        samp = {"temperature": "1.0", "top_p": "0.95", "top_k": "64"}
+    else:
+        samp = {"temperature": "1.0", "top_p": "0.95", "top_k": "20"}
     max_tok = MAX_TOKENS_HINT
     body = {
         "model": model,

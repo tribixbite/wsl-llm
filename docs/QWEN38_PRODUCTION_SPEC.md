@@ -1,6 +1,22 @@
 # Qwen3.8-27B production serving spec (desktop `matilda`, 2× RTX 3090)
 
-**Status:** GPU 0 runs the fastest known single-card stack; GPU 1 is the experiment lane.
+> ## ⚠️ SUPERSEDED 2026-12-21 — no longer the live server
+> GPU 0 now runs **Muse Glimmer 1.5 30B** on llama.cpp. See
+> **[MUSE_GLIMMER_15.md](MUSE_GLIMMER_15.md)**. It measured **83.1% pass@2 vs 77.0%**
+> on the same aider benchmark, with 100% well-formed replies (vs 92.4%), zero
+> exhausted context windows (vs 21), 131072 context (vs 65536), at 98.1 t/s vs
+> 107.4 — i.e. clearly better quality for ~9% less speed.
+>
+> The **LAN endpoint is unchanged** (`http://192.168.1.32:8090/v1`, no API key);
+> only the model name changed, to **`muse-glimmer-1.5`**.
+>
+> Everything below remains accurate as the record of the Qwen3.8 stack and is the
+> rollback recipe — the model and vLLM venv are untouched at
+> `~/qwen38-vllm/`. Its sampling (top_k 20) does **not** apply to Muse Glimmer
+> (top_k 64).
+
+**Status (historical):** GPU 0 ran the fastest known single-card Qwen3.8 stack; GPU 1
+is the experiment lane.
 All client traffic goes through the monitor proxy so the web dashboard sees every call.
 
 | | |

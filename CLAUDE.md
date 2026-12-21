@@ -92,8 +92,8 @@ llm info                # System info (GPU, PCIe, engines)
 
 | Model | File | Size | Architecture | Engine |
 |-------|------|------|-------------|--------|
-| **Qwen3.8-27B** ⭐ (production, GPU 0) | `~/qwen38-vllm/models2/Qwen3.8-27B-W4A16-AutoRound` | ~16 GiB | qwen38 hybrid VLM + MTP head | **vLLM 0.28** — see `docs/QWEN38_PRODUCTION_SPEC.md` |
-| **Muse Glimmer 1.5-30B** 🆕 (evaluating, GPU 1) | `~/models/muse-glimmer-15/…UD-Q4_K_XL.gguf` | 15.7 GiB | muse-glimmer dense VLM, 1M ctx, DFlash2 drafter | **llama.cpp** — see `docs/MUSE_GLIMMER_15.md` |
+| **Muse Glimmer 1.5-30B** ⭐ (PRODUCTION, GPU 0) | `~/models/muse-glimmer-15/Muse-Glimmer-1.5-30B-UD-Q4_K_XL.gguf` | 15.7 GiB | muse-glimmer dense VLM, 1M ctx, DFlash2 drafter | **llama.cpp 13562** — see `docs/MUSE_GLIMMER_15.md` |
+| Qwen3.8-27B (superseded 2026-12-21, rollback) | `~/qwen38-vllm/models2/Qwen3.8-27B-W4A16-AutoRound` | ~16 GiB | qwen38 hybrid VLM + MTP head | vLLM 0.28 — see `docs/QWEN38_PRODUCTION_SPEC.md` |
 | Qwen3.6-35B-A3B (daily driver, prior) | `~/models/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf` | 22.4 GiB | qwen3.6 MoE (10 attn + 30 DeltaNet, head_dim=128, 3B active) | **Madreag turboquant** |
 | Qwen3.6-27B (deep-thinking option) | `~/models/Qwen3.6-27B-UD-Q4_K_XL.gguf` | 17.6 GiB | qwen3.6 Dense hybrid (16 attn + 48 DeltaNet, head_dim=256, 27B all-active) | Madreag turboquant or vLLM+MTP |
 | Qwen3.6-27B (smaller/faster) | `~/models/Qwen3.6-27B-IQ4_XS.gguf` | 15.4 GiB | same arch | Madreag turboquant |
@@ -206,9 +206,25 @@ Secrets auto-generated with `openssl rand` if not provided as install args.
 - **Never commit secrets** — all secrets in templates use `{{PLACEHOLDERS}}`
 - **bartowski's Q4_0 is imatrix-calibrated**, NOT a "naive" Q4_0 — meaningful quality preservation despite the simple format name
 
-## Sampling Parameters (Official Qwen/Unsloth)
+## Sampling Parameters
 
 Do NOT use greedy decoding (temp=0). Model performance degrades.
+**Sampling is per-model-family — do not carry Qwen's values onto Muse Glimmer.**
+
+### Muse Glimmer 1.5 (current production) — Meta official
+
+| Mode | temp | top_p | top_k | reasoning_effort |
+|------|-----:|------:|------:|---|
+| **All modes** (same as Glimmer 1.0) | **1.0** | **0.95** | **64** | `xhigh` default |
+| Coding / agents | 1.0 | 0.95 | 64 | **`high`** (we bench at `medium`) |
+| Quick extraction | 1.0 | 0.95 | 64 | `low` / `medium` |
+| OCR / reading an image | **0.3** | 0.95 | 64 | `low` |
+
+The model **always emits reasoning**, in `reasoning_content`; keep `max_tokens` ≥ 1000.
+⚠️ Do not A/B with the DFlash2 drafter at temp 0 — llama.cpp #27975: an external
+DFlash drafter changes outputs at temperature 0, violating the spec-decode invariant.
+
+### Qwen 3.5 / 3.6 / 3.8 (Official Qwen/Unsloth)
 
 | Mode | temp | top_p | top_k | min_p | presence_penalty |
 |------|-----:|------:|------:|------:|-----------------:|
@@ -277,8 +293,8 @@ install -m 0755 build/bin/llama-server ~/llama-cpp-turboquant/llama-server
 
 ## Reference Docs
 
-- `docs/MUSE_GLIMMER_15.md` — 🆕 **Muse Glimmer 1.5 30B** (Meta, Dec 2026): why it replaces Qwen3.8, why **NVFP4 is wrong on Ampere** (use Unsloth `UD-Q4_K_XL`), llama.cpp-only on this box, DFlash2 drafter, sampling ⭐
-- `docs/QWEN38_PRODUCTION_SPEC.md` — **Current production server on GPU 0**: full expanded run command, LAN endpoint/model/context, `MAX_SEQS=1` trap, multi-image `MM_IMAGES=8` ⭐
+- `docs/MUSE_GLIMMER_15.md` — ⭐ **CURRENT PRODUCTION: Muse Glimmer 1.5 30B** (Meta, Dec 2026). 83.1% pass@2, 98.1 t/s, 131k ctx, vision. Why **NVFP4 is wrong on Ampere** (measured 35% slower — use Unsloth `UD-Q4_K_XL`), DFlash2 = 2.54×, sampling top_k **64**
+- `docs/QWEN38_PRODUCTION_SPEC.md` — ⚠️ **SUPERSEDED** by Muse Glimmer; kept as the Qwen3.8 record + rollback recipe (`MAX_SEQS=1` trap, multi-image `MM_IMAGES=8`)
 - `docs/QWEN38_RESULTS.md` — Qwen3.8-27B measured matrix: throughput, quality, vision, dead ends
 - `docs/WINDOWS_HANDOFF.md` — Prioritized task list for a Windows-side agent (power caps, TP=2, engine bake-off)
 - `docs/QWEN36_BENCHMARKS.md` — **Comprehensive Qwen 3.6 35B-A3B benchmark report** including Madreag turboquant fork analysis, 5 TurboQuant fork comparison, and from-scratch install commands ⭐

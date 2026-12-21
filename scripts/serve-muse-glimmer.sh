@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# Serve Meta Muse Glimmer 1.5 30B (dense VLM, 1M ctx) on one RTX 3090 via llama.cpp.
+#
+#   ./serve-muse-glimmer.sh [both|fast|vision|text]
+#
+# Modes:
+#   both   (default) vision + DFlash2 drafter; projector on CPU so they coexist
+#   fast   DFlash2 drafter, no vision
+#   vision vision only, no drafter
+#   text   plain, no drafter, no vision  (baseline for A/B)
+#
+# NOTE ON QUANT: UD-Q4_K_XL, not NVFP4. NVFP4 needs Blackwell FP4 tensor cores
+# (Ampere sm_86 has none), and Unsloth's Q4_K_XL is converted straight from Meta's
+# INT4 QAT checkpoint with 99.90% of weights matching the trained values vs 96.59%
+# for Meta's own GGUF -- better quality AND smaller (15.69 vs 16.36 GB).
+set -euo pipefail
+
+MODE="${1:-both}"
+D="${MUSE_DIR:-$HOME/models/muse-glimmer-15}"
+BIN="${LLAMA_BIN:-$HOME/llama.cpp/build/bin/llama-server}"
+GPU="${GPU:-1}"                 # GPU 1 = experiment lane; GPU 0 runs production
+PORT="${PORT:-8091}"
+CTX="${CTX:-131072}"
+NGL="${NGL:-99}"
+
+QUANT="${QUANT:-UD-Q4_K_XL}"          # UD-Q4_K_XL (default) | NVFP4 | UD-Q3_K_XL ...
+MODEL="$D/Muse-Glimmer-1.5-30B-$QUANT.gguf"
+DRAFT="$D/dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf"
+MMPROJ="$D/mmproj-Muse-Glimmer-1.5-30B-Q8_0.gguf"
+
+[[ -f "$MODEL" ]] || { echo "missing $MODEL" >&2; exit 1; }
+
+ARGS=(
+  --model "$MODEL"
+  --alias muse-glimmer-1.5
+  --host 0.0.0.0 --port "$PORT"
+  --ctx-size "$CTX"
+  --n-gpu-layers "$NGL"
+  --flash-attn on
+  --parallel 1                 # MANDATORY: >1 pushes VRAM into WDDM eviction
+  --jinja
+  # Meta/Unsloth official sampling for Muse Glimmer 1.5 (same as 1.0)
+  --temp 1.0 --top-p 0.95 --top-k 64
+)
+
+case "$MODE" in
+  both)   ARGS+=( --mmproj "$MMPROJ" --no-mmproj-offload
+                  -md "$DRAFT" --spec-type draft-dflash2 ) ;;
+  fast)   ARGS+=( --no-mmproj -md "$DRAFT" --spec-type draft-dflash2 ) ;;
+  vision) ARGS+=( --mmproj "$MMPROJ" ) ;;
+  text)   ARGS+=( --no-mmproj ) ;;
+  *) echo "unknown mode: $MODE" >&2; exit 1 ;;
+esac
+
+echo "== Muse Glimmer 1.5 30B | quant=$QUANT mode=$MODE gpu=$GPU port=$PORT ctx=$CTX =="
+printf '%q ' "$BIN" "${ARGS[@]}"; echo
+exec env CUDA_VISIBLE_DEVICES="$GPU" "$BIN" "${ARGS[@]}"
