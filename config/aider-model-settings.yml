@@ -1,0 +1,10 @@
+- name: openai/muse-glimmer-1.5
+  edit_format: diff
+  use_repo_map: true
+  streaming: true
+  extra_params:
+    temperature: 1.0
+    top_p: 0.95
+    max_tokens: 32000
+    extra_body:
+      top_k: 64
