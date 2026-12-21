@@ -39,12 +39,22 @@ systemctl daemon-reload
 #   llama-server-watchdog  -> `pkill -9 -x llama-server`, which matches OUR
 #                             process too; SIGKILL here leaks VRAM that WSL2
 #                             cannot reclaim without `wsl --shutdown`.
-# Masked, not deleted: the unit files stay as the documented rollback path.
+# Disabled, not deleted: the unit files stay as the documented rollback path.
+# NOTE: `systemctl mask` cannot be used here -- these units' real files live at
+# /etc/systemd/system/<unit>, which is the exact path a mask symlink would need,
+# so mask fails with "File ... already exists". `disable` is what prevents the
+# boot race, and muse-glimmer.service also declares Conflicts= for the two
+# servers, so neither can co-run with us even if started by hand.
 for u in llama-server.service qwen38-vision.service llama-server-watchdog.timer; do
-  if [[ "$(systemctl is-enabled "$u" 2>/dev/null)" != "masked" ]]; then
+  state="$(systemctl is-enabled "$u" 2>/dev/null || true)"
+  if [[ "$state" == "enabled" ]]; then
     systemctl disable --now "$u" >/dev/null 2>&1 || true
-    systemctl mask "$u" >/dev/null 2>&1 || true
-    echo "masked $u  (unmask to roll back: systemctl unmask $u)"
+  fi
+  state="$(systemctl is-enabled "$u" 2>/dev/null || true)"
+  if [[ "$state" == "enabled" ]]; then
+    echo "WARNING: $u is STILL enabled and will race for the GPU at boot!" >&2
+  else
+    echo "disabled $u ($state)  [roll back: systemctl enable --now $u]"
   fi
 done
 

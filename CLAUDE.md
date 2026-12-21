@@ -112,11 +112,11 @@ llm info                # System info (GPU, PCIe, engines)
 |---------|------|-------------|
 | **`muse-glimmer`** ⭐ | 18020 | **PRODUCTION** — Muse Glimmer 1.5 on GPU 0 (llama.cpp, DFlash2 n_max=20, vision) |
 | **`muse-monitor`** ⭐ | 8090 | **PRODUCTION** — llm-monitor proxy + dashboard, LAN-facing |
-| ~~`llama-server`~~ | 8080 | **MASKED 2026-12-21** — Qwen 3.6 turboquant; would fight for GPU 0 at boot |
-| ~~`qwen38-vision`~~ | — | **MASKED 2026-12-21** — Qwen3.8 vision on GPU 1 |
+| ~~`llama-server`~~ | 8080 | **DISABLED 2026-12-21** — Qwen 3.6 turboquant; would fight for GPU 0 at boot |
+| ~~`qwen38-vision`~~ | — | **DISABLED 2026-12-21** — Qwen3.8 vision on GPU 1 |
 | `litellm` | 4000 | LiteLLM OpenAI-compatible proxy + admin UI |
 | `cloudflared` | — | Cloudflare tunnel (optional) |
-| ~~`llama-server-watchdog`~~ | — | **MASKED 2026-12-21** — its `pkill -9 -x llama-server` matched the Muse server too, and SIGKILL leaks WSL2 VRAM |
+| ~~`llama-server-watchdog`~~ | — | **DISABLED 2026-12-21** — its `pkill -9 -x llama-server` matched the Muse server too, and SIGKILL leaks WSL2 VRAM |
 | `litellm-pg` (Docker) | 5434 | PostgreSQL for LiteLLM |
 | `open-webui` (Docker) | 3000 | ChatGPT-like web interface (--network host) |
 | `mcpo` (Docker) | 8000 | MCP-to-OpenAPI bridge for Open WebUI |

@@ -116,17 +116,22 @@ waits up to 180 s. A hung stop is strictly better than a leak. Verified: a full
 `systemctl stop` returns GPU 0 to **19 MiB**.
 
 **2. Three enabled units used to race us for the GPUs on boot.** The box had been up
-154 days, so this was latent and had never actually fired. All are now **masked**,
+154 days, so this was latent and had never actually fired. All are now **disabled**,
 not deleted — they remain the documented rollback path:
 
-| masked unit | what it would have done |
+| disabled unit | what it would have done |
 |---|---|
 | `llama-server.service` | started Qwen3.6 turboquant on **GPU 0 :8080** |
 | `qwen38-vision.service` | started Qwen3.8 vision on GPU 1 |
 | `llama-server-watchdog.timer` | `pkill -9 -x llama-server` — see below |
 
-Roll back with `sudo systemctl unmask <unit> && sudo systemctl enable --now <unit>`
-(stop `muse-glimmer` first; the unit declares `Conflicts=` for both).
+Roll back with `sudo systemctl enable --now <unit>`
+(stop `muse-glimmer` first; the unit declares `Conflicts=` for both servers, so
+neither can co-run with us even if started by hand).
+
+`systemctl mask` is *not* usable on these three: their real unit files live at
+`/etc/systemd/system/<unit>`, the exact path a mask symlink would occupy, so mask
+fails with `File ... already exists`. `disable` is what actually stops the boot race.
 
 **3. The watchdog matched our process by name.** It ran
 `pkill -9 -x llama-server` — and the Muse server binary *is* `llama-server`. Its
