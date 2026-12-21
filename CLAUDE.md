@@ -92,13 +92,14 @@ llm info                # System info (GPU, PCIe, engines)
 
 | Model | File | Size | Architecture | Engine |
 |-------|------|------|-------------|--------|
-| **Qwen3.6-35B-A3B** ⭐ (daily driver) | `~/models/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf` | 22.4 GiB | qwen3.6 MoE (10 attn + 30 DeltaNet, head_dim=128, 3B active) | **Madreag turboquant** |
+| **Qwen3.8-27B** ⭐ (production, GPU 0) | `~/qwen38-vllm/models2/Qwen3.8-27B-W4A16-AutoRound` | ~16 GiB | qwen38 hybrid VLM + MTP head | **vLLM 0.28** — see `docs/QWEN38_PRODUCTION_SPEC.md` |
+| **Muse Glimmer 1.5-30B** 🆕 (evaluating, GPU 1) | `~/models/muse-glimmer-15/…UD-Q4_K_XL.gguf` | 15.7 GiB | muse-glimmer dense VLM, 1M ctx, DFlash2 drafter | **llama.cpp** — see `docs/MUSE_GLIMMER_15.md` |
+| Qwen3.6-35B-A3B (daily driver, prior) | `~/models/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf` | 22.4 GiB | qwen3.6 MoE (10 attn + 30 DeltaNet, head_dim=128, 3B active) | **Madreag turboquant** |
 | Qwen3.6-27B (deep-thinking option) | `~/models/Qwen3.6-27B-UD-Q4_K_XL.gguf` | 17.6 GiB | qwen3.6 Dense hybrid (16 attn + 48 DeltaNet, head_dim=256, 27B all-active) | Madreag turboquant or vLLM+MTP |
 | Qwen3.6-27B (smaller/faster) | `~/models/Qwen3.6-27B-IQ4_XS.gguf` | 15.4 GiB | same arch | Madreag turboquant |
 | Qwen3.6-27B (vLLM MTP target) | `~/models/Lorbus-Qwen3.6-27B-int4-AutoRound/` | ~14 GiB | INT4 + BF16 MTP head | **vLLM nightly** |
 | Qwen3.6-35B-A3B (legacy plain Q4) | `~/models/Qwen_Qwen3.6-35B-A3B-Q4_0.gguf` (bartowski) | 19 GiB | qwen3.6 MoE | any |
 | Qwen3.5-35B-A3B (legacy) | `~/models/qwen35-q4.gguf` | 20.7 GiB | qwen35moe | ik_llama.cpp |
-| Qwen3-Coder-Next | `~/models/coder-next-q4.gguf` | 41.5 GiB | qwen3next | llama.cpp |
 
 **When to use which model:**
 - Qwen3.6-35B-A3B: daily coding, chat, edits — ~102 t/s @ 262k ctx via Madreag turboquant. 3B active params makes it very fast.
@@ -276,6 +277,10 @@ install -m 0755 build/bin/llama-server ~/llama-cpp-turboquant/llama-server
 
 ## Reference Docs
 
+- `docs/MUSE_GLIMMER_15.md` — 🆕 **Muse Glimmer 1.5 30B** (Meta, Dec 2026): why it replaces Qwen3.8, why **NVFP4 is wrong on Ampere** (use Unsloth `UD-Q4_K_XL`), llama.cpp-only on this box, DFlash2 drafter, sampling ⭐
+- `docs/QWEN38_PRODUCTION_SPEC.md` — **Current production server on GPU 0**: full expanded run command, LAN endpoint/model/context, `MAX_SEQS=1` trap, multi-image `MM_IMAGES=8` ⭐
+- `docs/QWEN38_RESULTS.md` — Qwen3.8-27B measured matrix: throughput, quality, vision, dead ends
+- `docs/WINDOWS_HANDOFF.md` — Prioritized task list for a Windows-side agent (power caps, TP=2, engine bake-off)
 - `docs/QWEN36_BENCHMARKS.md` — **Comprehensive Qwen 3.6 35B-A3B benchmark report** including Madreag turboquant fork analysis, 5 TurboQuant fork comparison, and from-scratch install commands ⭐
 - `docs/QWEN36_27B_BENCHMARKS.md` — **Qwen 3.6 27B Dense benchmark report**: 11 configs across Madreag fork + vLLM nightly + MTP speculative decoding, with vLLM+MTP@262k as speed champion (~54 t/s) ⭐
 - `bench/results/gol_full/` — 35B-A3B Conway's Game of Life HTML outputs (8 fork variants)

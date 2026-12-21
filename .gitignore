@@ -64,3 +64,6 @@ services/llama-server-watchdog.sh
 
 # Benchmark results
 *_results.*
+
+# Claude Code local session state (may contain machine-specific paths/permissions)
+.claude/

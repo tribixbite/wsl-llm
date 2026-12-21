@@ -89,7 +89,7 @@ Repo: [`syv-ai/qwen38-27b-rtx3090`](https://github.com/syv-ai/qwen38-27b-rtx3090
 
 ```bash
 cd ~/qwen38-vllm
-VISION=1 VISION_OFFLOAD=1 \
+VISION=1 VISION_OFFLOAD=1 MM_IMAGES=8 \
 MODEL=$HOME/qwen38-vllm/models2/Qwen3.8-27B-W4A16-AutoRound \
 MAX_SEQS=1 \
 bash single-user/start_qwen.sh
@@ -99,6 +99,20 @@ bash single-user/start_qwen.sh
 `VISION_OFFLOAD=1`). Measured cost: **105.0 → 95.3 t/s (−9%)** for full image support
 — the best speed/vision trade available on one card. Verified reading `TEST-7429`
 from a test image through the proxy in 3.1 s.
+
+#### Multi-image: `MM_IMAGES=8` (verified 2026-09-03)
+`single-user/start_qwen.sh` originally hardcoded `--limit-mm-per-prompt
+{"image":{"count":1}}`, so any 2-image prompt was rejected outright. It now reads
+`MM_IMAGES` (default 8). Backup of the original: `/tmp/start_qwen.bak`.
+
+```bash
+# in start_qwen.sh
+VISION_ARGS='--limit-mm-per-prompt {"image":{"count":'"${MM_IMAGES:-8}"'}} ...'
+```
+
+Verified end-to-end with a **3-image** prompt through the proxy: the model read all
+three distinct labels correctly (`ALPHA-11` / `BETA-22` / `GAMMA-33`) in 7.8 s /
+206 tokens. That request would have been refused under the old `count:1`.
 
 which expands to:
 
@@ -110,7 +124,8 @@ vllm serve /home/matilda/qwen38-vllm/models2/Qwen3.8-27B-W4A16-AutoRound \
   --max-model-len 65536 \
   --max-num-seqs 1 \
   --api-server-count 1 \
-  --language-model-only \
+  --limit-mm-per-prompt '{"image":{"count":8}}' \
+  --mm-processor-kwargs '{"size":{"shortest_edge":65536,"longest_edge":2097152}}' \
   --attention-backend FLASH_ATTN \
   --kv-cache-dtype bfloat16 \
   --mamba-ssm-cache-dtype float16 \
