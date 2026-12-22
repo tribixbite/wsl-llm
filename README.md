@@ -1,8 +1,8 @@
 # WSL-LLM
 
-Local LLM inference on WSL2 + NVIDIA. Currently serves **Meta Muse Glimmer 1.5 30B at
-143.8 t/s with 131k context and vision** on a single RTX 3090, via llama.cpp with a
-DFlash2 speculative drafter.
+Local LLM inference on WSL2 + NVIDIA. Currently serves **Meta Muse Glimmer 1.5 30B
+with 131k context and vision** on a single RTX 3090, via llama.cpp with a DFlash2
+speculative drafter: **87 t/s** over a nine-prompt mix (54 for prose, 122 for code edits).
 
 **Stack:** llama.cpp (`muse-glimmer.service`) → llm-monitor proxy + dashboard
 (`muse-monitor.service`, LAN :8090) → any OpenAI-compatible client.
@@ -13,9 +13,9 @@ See [docs/MUSE_GLIMMER_15.md](docs/MUSE_GLIMMER_15.md) for the full measured rec
 
 ## Where this actually lands vs. frontier models
 
-Our aider score is now measured on the **official 225-exercise diff-format harness**
-(**74.2% pass@2**), so it is directly comparable to the published leaderboard. The
-earlier 83.1% came from an easier in-house harness and overstated us by 8.9 points.
+Our aider score comes from the **official 225-exercise diff-format harness**
+(**74.2% pass@2**), so it can be compared with the published leaderboard. The earlier
+83.1% covered only 71 python and javascript exercises.
 
 ### Artificial Analysis Intelligence Index v5.1 — the one apples-to-apples source
 
@@ -62,57 +62,46 @@ Two corrections this surfaced, both worth stating plainly:
 Where it *does* hold its own is vision: **MMMU-Pro 80.3** vs Opus 5.5 (max) 87.7 —
 a far smaller gap than the general index, for a model you run locally for free.
 
-### Our aider polyglot score — now measured on the real harness
+### Our aider polyglot score
 
-We ran the **official** `aider/benchmark/benchmark.py` over all **225 exercises in diff
-format** (aider `0.86.3.dev`, commit `5dc9490`, `--tries 2`, `reasoning_effort medium`).
-This one *is* leaderboard-comparable — same harness, same exercise set, same edit format.
+The **official** `aider/benchmark/benchmark.py` over all **225 exercises in diff format**
+(aider `0.86.3.dev`, commit `5dc9490`, `--tries 2`, `reasoning_effort medium`):
+**74.2% pass@2**, 23.6% pass@1, 99.6% well-formed, 64.3 s/case, 4.0 hours.
 
-| | official 225 / diff | house 71 / whole |
-|---|---:|---:|
-| **pass@2** | **74.2%** | 83.1% |
-| pass@1 | 23.6% | 46.5% |
-| edit format | **diff** | whole file |
-| languages | **all 6** | python, javascript |
-| exercises | **225** | 71 |
-| well-formed | 99.6% | 100.0% |
-| s/case | 64.3 | 41.2 |
+| language | n | pass@1 | pass@2 | s/case |
+|---|---:|---:|---:|---:|
+| python | 34 | 29.4% | **88.2%** | 43 |
+| javascript | 49 | 16.3% | **85.7%** | 39 |
+| go | 39 | 30.8% | **74.4%** | 44 |
+| rust | 30 | 33.3% | **73.3%** | 49 |
+| cpp | 26 | 11.5% | **65.4%** | 215 |
+| java | 47 | 21.3% | **57.4%** | 49 |
 
-**The whole-file harness was inflating us by 8.9 points** — close to the ~10 points
-estimated before the run, and now measured rather than guessed. Use **74.2%** for any
-external comparison; the 71-exercise whole-file number remains valid only for
-**engine-vs-engine A/B on identical footing**, which is what it was built for.
-
-Note the pass@1 collapse (46.5% → 23.6%): diff format is where it hurts. The model
-nearly always *emits* a well-formed SEARCH/REPLACE block (99.6%), but first-try
-correctness against the stricter format and four additional languages is far lower.
-The second try recovers most of it — so **report pass@2, and always allow two tries**.
+The in-house whole-file harness scored 83.1% because it only covers python and
+javascript, not because its format is easier: on the same 71 exercises whole-file solved
+59 and diff solved 61. Use it for engine A/B tests only.
 
 On the frozen leaderboard, 74.2% would sit above `claude-opus-4 (32k thinking)` (72.0%)
-and below `o3 (high)` (81.3%) — for a 30B model running on one 24 GB consumer card.
+and below `o3 (high)` (81.3%).
 
-### Cross-checked against an independent run of the same model
+Another user on the aider Discord ran the same model at the same effort on the same
+harness with NVFP4 and [Basalt](https://github.com/jesdga95/basalt) (a separate inference
+engine) and got **73.3%** at 108.2 s/case. That is 165 solved against our 167, a tie. Their
+hardware is not stated, so the difference in time says nothing about either engine.
 
-A community run of Muse Glimmer 1.5 on a **different stack** (vLLM + NVFP4 + "basalt"
-drafter, same 225/diff/medium) scored **73.3%**. Ours: **74.2%**. That is a
-**0.9-point / 2-exercise gap — a tie**, and it is the useful result: the quant and
-engine do not meaningfully change this model's coding accuracy.
+### Does more reasoning help?
 
-| | ours (llama.cpp Q4_K_XL + DFlash2) | community (vLLM NVFP4 + basalt) |
-|---|---:|---:|
-| pass@2 | **74.2%** | 73.3% |
-| pass@1 | 23.6% | 25.8% |
-| well-formed | 99.6% | 99.6% |
-| `user_asks` | 158 | 160 |
-| completion tok/case | 3,722 | 3,845 |
-| prompt tok/case | 13,302 | 16,419 |
-| **s/case** | **64.3** | 108.2 |
+30 exercises (5 per language, fixed list), same server, diff format, two tries:
 
-Where the stacks *do* differ is speed: **64.3 vs 108.2 s/case — 1.68× faster**, four
-hours instead of nearly seven for the same 225 exercises at the same accuracy. The
-near-identical `completion_tokens` confirms both ran genuine `medium` effort, so the
-time difference is throughput, not thinking budget — consistent with
-[NVFP4 being the wrong quant on Ampere](docs/MUSE_GLIMMER_15.md).
+| `reasoning_effort` | solved | tokens/case | s/case |
+|---|---:|---:|---:|
+| `medium` (from the 225 run) | 24 / 30 | 3,975 | 72 |
+| `medium` (repeat) | 22 / 30 | 4,086 | 67 |
+| `high` | 19 / 30 | 15,074 | 233 |
+| `xhigh` | 24 / 30 | 15,549 | 229 |
+
+**No gain was visible for about 3.3x the time**, so we run at `medium`. Thirty exercises
+can only show a large difference: no pair of rows is statistically distinguishable.
 
 ---
 
@@ -181,7 +170,21 @@ llm info                # System info (GPU, PCIe, engines)
 
 ## Performance
 
-Streaming decode, `decode_TPS = completion_tokens / (wall − ttft)`, 800-token
+Nine prompts, three seeds each, 131k context with vision loaded, all tokens over all time
+(`bench/muse-backend-speed.sh`, 2026-12-22):
+
+| t/s | write code | edit code | math | json | prose | long context | **all** |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| production (llama.cpp 13562, `UD-Q4_K_XL`) | 77 | 122 | 129 | 103 | 54 | 149 | **87** |
+| llama.cpp `a1798caa4` (36 commits newer) | 78 | 123 | 131 | 104 | 55 | 151 | **87** |
+| [glimmer-turbo](https://github.com/NevermindNilas/glimmer-turbo), Meta INT4 files | 163 | 273 | 287 | 231 | 126 | 256 | **185** |
+
+glimmer-turbo is opt-in (`ENGINE=turbo ./scripts/serve-muse-glimmer.sh`), not production.
+On the 30-exercise subset it solved 23 (production: 24 and 22) at 41 s/case instead of about 70,
+and passed the same image, tool-call and 75k-token recall checks.
+
+The older table below averages only three prompts, two of them easy to draft, so its 143.8
+overstates everyday speed. It is still valid for comparing its own rows. Streaming decode, `decode_TPS = completion_tokens / (wall − ttft)`, 800-token
 generations, 250 W cap, `--parallel 1`:
 
 | Config | prose | code | json | **avg** |

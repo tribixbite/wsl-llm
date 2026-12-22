@@ -34,6 +34,24 @@ QUANT="${QUANT:-UD-Q4_K_XL}"          # UD-Q4_K_XL (default) | NVFP4 | UD-Q3_K_X
 MODEL="$D/Muse-Glimmer-1.5-30B-$QUANT.gguf"
 DRAFT="$D/dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf"
 MMPROJ="$D/mmproj-Muse-Glimmer-1.5-30B-Q8_0.gguf"
+SPEC_TYPE=draft-dflash2
+EXTRA=()
+
+# ENGINE=turbo: glimmer-turbo (github.com/NevermindNilas/glimmer-turbo), a llama.cpp patch with
+# Ampere INT4 kernels and draft trees. 185 vs 87 t/s on bench/muse-backend-speed.sh, 2026-12-22.
+# Its fast paths need Meta's INT4 files and a q8_0 cache; UD-Q4_K_XL only reaches 121 t/s.
+# Set the values here, never by repeating flags: llama-server ADDS repeated --spec-type values,
+# rejects the mix, and then serves with no drafter at all (54 t/s) instead of exiting.
+if [[ "${ENGINE:-stock}" == turbo ]]; then
+  [[ "$MODE" == both || "$MODE" == fast ]] || { echo "ENGINE=turbo needs mode both or fast" >&2; exit 1; }
+  T="${MUSE_INT4_DIR:-$HOME/models/muse-glimmer-15-int4}"
+  BIN="${TURBO_BIN:-$HOME/glimmer-turbo/llama.cpp/build/bin/llama-server}"
+  QUANT=INT4-Q4_K; DRAFT_N=15; SPEC_TYPE=draft-dflash
+  MODEL="$T/Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf"
+  DRAFT="$T/dflash-Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf"
+  export SPEC_TREE_N=32 SPEC_TREE_GROW=0.01,0.5,0.8 LLAMA_ARG_BATCH=1536
+  EXTRA=( -ngld 999 -ctk q8_0 -ctv q8_0 )
+fi
 
 [[ -f "$MODEL" ]] || { echo "missing $MODEL" >&2; exit 1; }
 
@@ -52,12 +70,13 @@ ARGS=(
 
 case "$MODE" in
   both)   ARGS+=( --mmproj "$MMPROJ" --no-mmproj-offload
-                  -md "$DRAFT" --spec-type draft-dflash2 --spec-draft-n-max "$DRAFT_N" ) ;;
-  fast)   ARGS+=( --no-mmproj -md "$DRAFT" --spec-type draft-dflash2 --spec-draft-n-max "$DRAFT_N" ) ;;
+                  -md "$DRAFT" --spec-type "$SPEC_TYPE" --spec-draft-n-max "$DRAFT_N" ) ;;
+  fast)   ARGS+=( --no-mmproj -md "$DRAFT" --spec-type "$SPEC_TYPE" --spec-draft-n-max "$DRAFT_N" ) ;;
   vision) ARGS+=( --mmproj "$MMPROJ" ) ;;
   text)   ARGS+=( --no-mmproj ) ;;
   *) echo "unknown mode: $MODE" >&2; exit 1 ;;
 esac
+ARGS+=( ${EXTRA[@]+"${EXTRA[@]}"} )
 
 echo "== Muse Glimmer 1.5 30B | quant=$QUANT mode=$MODE gpu=$GPU port=$PORT ctx=$CTX draft_n=$DRAFT_N =="
 printf '%q ' "$BIN" "${ARGS[@]}"; echo

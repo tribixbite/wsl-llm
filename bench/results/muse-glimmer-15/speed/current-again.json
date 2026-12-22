@@ -1,0 +1,213 @@
+{
+ "seeds": 3,
+ "max_tokens": 700,
+ "prompts": {
+  "write code": [
+   {
+    "tokens": 700,
+    "ms": 9333.72,
+    "steps": 247,
+    "prompt_tokens": 36,
+    "prompt_ms": 134.573
+   },
+   {
+    "tokens": 700,
+    "ms": 8984.587,
+    "steps": 237,
+    "prompt_tokens": 5,
+    "prompt_ms": 89.969
+   },
+   {
+    "tokens": 700,
+    "ms": 8602.818,
+    "steps": 227,
+    "prompt_tokens": 5,
+    "prompt_ms": 91.987
+   }
+  ],
+  "edit code": [
+   {
+    "tokens": 700,
+    "ms": 5735.479,
+    "steps": 150,
+    "prompt_tokens": 227,
+    "prompt_ms": 286.41
+   },
+   {
+    "tokens": 700,
+    "ms": 4954.242,
+    "steps": 129,
+    "prompt_tokens": 5,
+    "prompt_ms": 108.061
+   },
+   {
+    "tokens": 700,
+    "ms": 6425.831,
+    "steps": 168,
+    "prompt_tokens": 5,
+    "prompt_ms": 105.794
+   }
+  ],
+  "explain code": [
+   {
+    "tokens": 700,
+    "ms": 6880.621,
+    "steps": 180,
+    "prompt_tokens": 222,
+    "prompt_ms": 291.361
+   },
+   {
+    "tokens": 700,
+    "ms": 7130.429,
+    "steps": 186,
+    "prompt_tokens": 5,
+    "prompt_ms": 108.944
+   },
+   {
+    "tokens": 700,
+    "ms": 6520.388,
+    "steps": 170,
+    "prompt_tokens": 5,
+    "prompt_ms": 104.018
+   }
+  ],
+  "math": [
+   {
+    "tokens": 700,
+    "ms": 5750.045,
+    "steps": 150,
+    "prompt_tokens": 60,
+    "prompt_ms": 161.701
+   },
+   {
+    "tokens": 700,
+    "ms": 5349.525,
+    "steps": 140,
+    "prompt_tokens": 5,
+    "prompt_ms": 98.991
+   },
+   {
+    "tokens": 700,
+    "ms": 5056.117,
+    "steps": 132,
+    "prompt_tokens": 5,
+    "prompt_ms": 94.259
+   }
+  ],
+  "json": [
+   {
+    "tokens": 700,
+    "ms": 7109.088,
+    "steps": 186,
+    "prompt_tokens": 42,
+    "prompt_ms": 153.757
+   },
+   {
+    "tokens": 700,
+    "ms": 6403.863,
+    "steps": 167,
+    "prompt_tokens": 5,
+    "prompt_ms": 98.213
+   },
+   {
+    "tokens": 700,
+    "ms": 6714.551,
+    "steps": 176,
+    "prompt_tokens": 5,
+    "prompt_ms": 92.673
+   }
+  ],
+  "shell": [
+   {
+    "tokens": 700,
+    "ms": 9356.409,
+    "steps": 246,
+    "prompt_tokens": 46,
+    "prompt_ms": 154.884
+   },
+   {
+    "tokens": 700,
+    "ms": 8940.329,
+    "steps": 235,
+    "prompt_tokens": 5,
+    "prompt_ms": 92.739
+   },
+   {
+    "tokens": 700,
+    "ms": 9020.336,
+    "steps": 237,
+    "prompt_tokens": 5,
+    "prompt_ms": 94.827
+   }
+  ],
+  "prose": [
+   {
+    "tokens": 700,
+    "ms": 13074.043,
+    "steps": 345,
+    "prompt_tokens": 28,
+    "prompt_ms": 140.623
+   },
+   {
+    "tokens": 700,
+    "ms": 12422.308,
+    "steps": 327,
+    "prompt_tokens": 5,
+    "prompt_ms": 94.523
+   },
+   {
+    "tokens": 700,
+    "ms": 12697.521,
+    "steps": 335,
+    "prompt_tokens": 5,
+    "prompt_ms": 90.28
+   }
+  ],
+  "advice": [
+   {
+    "tokens": 700,
+    "ms": 11367.276,
+    "steps": 300,
+    "prompt_tokens": 31,
+    "prompt_ms": 150.231
+   },
+   {
+    "tokens": 700,
+    "ms": 11662.238,
+    "steps": 308,
+    "prompt_tokens": 5,
+    "prompt_ms": 91.896
+   },
+   {
+    "tokens": 700,
+    "ms": 11745.534,
+    "steps": 310,
+    "prompt_tokens": 5,
+    "prompt_ms": 98.567
+   }
+  ],
+  "long context": [
+   {
+    "tokens": 700,
+    "ms": 4222.439,
+    "steps": 103,
+    "prompt_tokens": 25299,
+    "prompt_ms": 20915.829
+   },
+   {
+    "tokens": 700,
+    "ms": 4422.554,
+    "steps": 108,
+    "prompt_tokens": 5,
+    "prompt_ms": 323.618
+   },
+   {
+    "tokens": 700,
+    "ms": 5375.878,
+    "steps": 132,
+    "prompt_tokens": 5,
+    "prompt_ms": 286.205
+   }
+  ]
+ }
+}

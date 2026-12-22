@@ -21,6 +21,13 @@ EFFORT="${2:-medium}"          # medium: xhigh costs ~4.5x for no measured gain
 MODEL="${MODEL:-openai/muse-glimmer-1.5}"
 PORT="${PORT:-8092}"           # GPU 1 bench lane; never production
 CTX="${CTX:-65536}"
+# Optional subset: comma-separated substrings of <lang>/exercises/practice/<name>.
+# The harness shuffles unseeded, so --num-tests is NOT reproducible; use this for A/B runs.
+KEYWORDS="${KEYWORDS:-}"
+# CONT=1 resumes an interrupted run: finished exercises are kept, half-done ones start over.
+MODE_FLAG=--new; [[ "${CONT:-0}" == 1 ]] && MODE_FLAG=--cont
+# Model settings path INSIDE the container (/benchmarks is ~/bench-run on the host).
+SETTINGS="${SETTINGS:-/aider/.aider.model.settings.yml}"
 REPO="$HOME/aider-bench"
 BENCH="$HOME/bench-run"
 
@@ -35,7 +42,26 @@ curl -sf -m 5 "http://127.0.0.1:$PORT/health" >/dev/null || {
   echo "no server on $PORT -- start one:" >&2
   echo "  CTX=$CTX PORT=$PORT GPU=1 ./scripts/serve-muse-glimmer.sh both" >&2; exit 1; }
 
-echo "== official aider polyglot: 225 exercises, diff format, effort=$EFFORT =="
+echo "== official aider polyglot: ${KEYWORDS:+SUBSET of }225 exercises, diff format, effort=$EFFORT =="
+if [[ "$MODE_FLAG" == --cont ]]; then
+  # The harness reuses an existing exercise folder as is, so drop any without a result.
+  # Done in the container because it wrote those files as root.
+  docker run --rm -v "$BENCH":/benchmarks aider-benchmark bash -c '
+    shopt -s nullglob
+    for d in /benchmarks/*--"$1"/*/exercises/practice/*/; do
+      if [ -f "$d/.aider.chat.history.md" ] && [ ! -f "$d/.aider.results.json" ]; then
+        rel=${d#/benchmarks/*--"$1"/}; echo "restarting $rel"; rm -rf "$d"; echo "$rel" >> /benchmarks/.restart; fi
+    done' _ "$RUN_NAME"
+  RUN_DIR=$(ls -d "$BENCH"/*--"$RUN_NAME" | tail -1)
+  if [[ -f "$BENCH/.restart" ]]; then
+    while read -r rel; do
+      docker run --rm -v "$BENCH":/benchmarks -v "$HOME/polyglot-benchmark":/src:ro aider-benchmark \
+        cp -r "/src/$rel" "/benchmarks/$(basename "$RUN_DIR")/$(dirname "$rel")/"
+    done < "$BENCH/.restart"
+    docker run --rm -v "$BENCH":/benchmarks aider-benchmark rm /benchmarks/.restart
+  fi
+  RUN_NAME=$(basename "$RUN_DIR")
+fi
 exec docker run --rm \
   --memory=12g --memory-swap=12g \
   --add-host=host.docker.internal:host-gateway \
@@ -53,6 +79,7 @@ exec docker run --rm \
     --threads 1 \
     --num-ctx "$CTX" \
     --reasoning-effort "$EFFORT" \
-    --read-model-settings /aider/.aider.model.settings.yml \
+    --read-model-settings "$SETTINGS" \
     --exercises-dir polyglot-benchmark \
-    --new
+    ${KEYWORDS:+--keywords "$KEYWORDS"} \
+    "$MODE_FLAG"

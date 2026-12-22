@@ -1,7 +1,6 @@
 # Muse Glimmer 1.5 30B — upgrade from Qwen3.8-27B (desktop `matilda`, 2× RTX 3090)
 
-**Status:** evaluating on GPU 1. Qwen3.8-27B stays in production on GPU 0 until this
-is measured and beats it.
+**Status:** in production on GPU 0 since 2026-12-21, replacing Qwen3.8-27B.
 **Date:** 2026-12-21. Model released 2026-12-18, so everything here is days old —
 re-check upstream before trusting any "not supported yet" claim.
 
@@ -178,10 +177,57 @@ Note the readycheck reports ~40-50 t/s, *not* the 143.8 t/s headline: it is a
 64-token prose-ish generation where load-in and prefill dominate, and prose is
 exactly the case DFlash2 drafts worst. It is a liveness probe, not a benchmark.
 
-## Faster-backend survey (2026-12-21) — llama.cpp wins, decisively
+## glimmer-turbo — 2.1x faster than production (2026-12-22)
+
+[glimmer-turbo](https://github.com/NevermindNilas/glimmer-turbo) patches llama.cpp with INT4
+kernels written for Ampere, tree drafting and fused q8_0 attention. Measured on GPU 1 at
+250 W, 131k context, vision projector on CPU, nine prompts x three seeds, all tokens over
+all time (`bench/muse-backend-speed.sh`, raw data in `bench/results/muse-glimmer-15/speed/`):
+
+| t/s | current | latest | latest, INT4 | **turbo, INT4** | turbo, UD-Q4_K_XL | current again |
+|---|---:|---:|---:|---:|---:|---:|
+| write code | 77 | 78 | 78 | **163** | 110 | 78 |
+| edit code | 122 | 123 | 98 | **273** | 164 | 123 |
+| math | 129 | 131 | 129 | **287** | 181 | 130 |
+| json | 103 | 104 | 110 | **231** | 136 | 104 |
+| prose | 54 | 55 | 55 | **126** | 78 | 55 |
+| long context | 149 | 151 | 130 | **256** | 202 | 150 |
+| **all** | **87** | **87** | **84** | **185** | **121** | **88** |
+| tokens per step | 3.36 | 3.32 | 3.21 | 4.41 | 4.39 | 3.36 |
+| ms per step | 38.6 | 38.1 | 38.2 | 23.8 | 36.2 | 38.2 |
+| long-prompt read, t/s | 1201 | 1210 | 1173 | 1567 | 1224 | 1210 |
+| VRAM, MiB | 19,865 | 19,853 | 19,853 | 17,757 | 18,955 | 19,865 |
+
+- It needs **Meta's own INT4 files** and a q8_0 cache. With `UD-Q4_K_XL` it reaches 121.
+- **Updating llama.cpp gains nothing**: `a1798caa4` is 36 commits newer and measures the same.
+- Run it with `ENGINE=turbo ./scripts/serve-muse-glimmer.sh both`. Production still uses stock.
+
+**Quality and features, same tests on both engines** (30-exercise subset, `medium`):
+
+| | production setup | glimmer-turbo |
+|---|---:|---:|
+| aider, solved of 30 | 24 and 22 (two runs) | **23** |
+| aider, s/case | 72 and 67 | **41** |
+| 6 numbers in 6 images | 6/6 in 65.8 s | 6/6 in 63.8 s |
+| tool calls | 5/5 | 5/5 |
+| recall, 27,660-token log | 5/5, 136 t/s | 5/5, 249 t/s |
+| recall, 75,018-token log | 5/5, 172 t/s | 5/5, 265 t/s |
+
+- No quality difference was visible, but n=30 would only show a large one. No malformed
+  replies, server errors or runaway generations in that run.
+- Not tested: prompts over 75k tokens, days of uptime, or two clients at once (its author
+  says only one request at a time gets full speed).
+- **`--spec-type` accumulates.** Our first coding run passed it twice; llama-server rejected the
+  mix, logged one error and served with no drafter at 54 t/s. That run (21/30, 100 s/case) is
+  discarded. After any flag change, check that `timings.draft_n` in a reply is above 0.
+
+## Faster-backend survey (2026-12-21) — superseded at the top by glimmer-turbo
+
+The 143.8 below averages three prompts; production does 87 on the nine-prompt mix above. The
+ExLlamaV3 figures came from someone else's prompts, so ratios between the two are rough.
 
 Checked every alternative runtime. **The biggest win was inside llama.cpp itself**
-(draft depth, +54%); no other backend is close on this hardware.
+(draft depth, +54%). This survey predates our glimmer-turbo test.
 
 | Backend | Muse Glimmer 1.5 support | Usable on a 3090? | Measured / reported |
 |---|---|---|---|
@@ -191,7 +237,7 @@ Checked every alternative runtime. **The biggest win was inside llama.cpp itself
 | SGLang | yes upstream | **no** (same quant problem) | — |
 | Transformers | day-0, incl. drafter | yes, but slow | not competitive |
 
-### ExLlamaV3 — the only real contender, and it loses on drafting
+### ExLlamaV3 — faster undrafted, but it loses on drafting
 ExLlamaV3 genuinely supports this model (`architecture/muse_glimmer.py`, a quantized
 vision tower, and `muse_glimmer_assistant.py` implementing Meta's "assistant" as a
 DFlash2 drafter). EXL3 quants exist at 2.5–6.0 bpw plus EXL3 drafters. There is even
@@ -419,9 +465,8 @@ depth of 3.
 ### Quality, house harness (aider polyglot, whole-file) — **83.1% pass@2**
 
 > **For external comparison use the 74.2% from the official 225/diff run below.**
-> This section is the *house* harness: 71 exercises, 2 languages, whole-file editing.
-> It exists to A/B engines and configs on identical footing, and it is measurably
-> easier than the leaderboard harness — by **8.9 points**, now measured.
+> This is the *house* harness: 71 python and javascript exercises, whole-file editing, for
+> A/B testing engines. Its score is higher because of the languages, not the edit format.
 
 python + javascript, n=71, `reasoning_effort=medium`, temp 1.0 / top_p 0.95 / top_k 64,
 2 attempts, whole-file edit format — the same shape as the Qwen3.8 run that scored
@@ -446,11 +491,8 @@ and no context exhaustion. The 10 python failures were dot-dsl, forth, go-counti
 grep, hangman, paasio, pov, rest-api, tree-building, wordy; javascript lost only
 affine-cipher and palindrome-products.
 
-For reference, the community run the user shared (NVFP4 on an RTX 5090, `xhigh`
-effort, all 225 cases) scored **77.8% pass@2** at 237.7 s/case. That is *not*
-comparable to this 71-case whole-file run — and now it does not need to be, since we
-have our own 225/diff number (**74.2%**) measured on the same harness. Against that,
-the 5090 `xhigh` run is **+3.6 points for 3.7x the wall time per case**.
+The 77.8% pass@2 / 237.7 s/case RTX 5090 `xhigh` run shared from the aider Discord is
+**Qwen3.8-27B**, not Muse Glimmer, so it says nothing about effort on this model.
 
 > ⚠️ This run initially scored **0% on every python exercise**. The cause was the
 > harness, not the model: `--py` defaulted to `/usr/bin/python3`, which has no
@@ -464,7 +506,7 @@ the 5090 `xhigh` run is **+3.6 points for 3.7x the wall time per case**.
 Run 2026-12-21 on the **real** `aider/benchmark/benchmark.py`, all 225 exercises, diff
 format, 6 languages, `--tries 2`, `--threads 1`, `reasoning_effort medium`, aider
 `0.86.3.dev` @ commit `5dc9490` — the same harness *and the same aider commit* as the
-community basalt run below, so the two are directly comparable.
+Discord user's Basalt run below.
 
 ```yaml
 - dirname: 2026-12-21-12-38-59--muse-glimmer-1.5-q4kxl-dflash2-diff-225
@@ -499,103 +541,69 @@ community basalt run below, so the two are directly comparable.
 
 Total wall time **4.02 h** (251 min) on one RTX 3090 at 250 W, $0.00.
 
-**This supersedes the 83.1% whole-file figure for all external comparison.** The
-measured inflation is **8.9 points** (83.1 → 74.2), against the ~10 points estimated
-from the community run before we had our own — so the estimate was sound, and is now
-replaced by a measurement.
+| language | n | pass@1 | pass@2 | s/case | tokens/case |
+|---|---:|---:|---:|---:|---:|
+| cpp | 26 | 11.5% | 65.4% | 215 | 10,655 |
+| go | 39 | 30.8% | 74.4% | 44 | 2,879 |
+| java | 47 | 21.3% | 57.4% | 49 | 3,121 |
+| javascript | 49 | 16.3% | 85.7% | 39 | 2,452 |
+| python | 34 | 29.4% | 88.2% | 43 | 2,426 |
+| rust | 30 | 33.3% | 73.3% | 49 | 3,299 |
 
-The interesting detail is **where** the loss lands. pass@1 falls much harder than
-pass@2 (46.5% → 23.6%, vs 83.1% → 74.2%). Format compliance is not the problem —
-99.6% of cases emit a well-formed SEARCH/REPLACE block, 1 malformed response in 225.
-What diff format costs is *first-try* correctness: the model must locate exact
-pre-existing text rather than rewrite the file wholesale. The second attempt, which
-sees the test failure, recovers most of it. **Always run `--tries 2` and report pass@2.**
+**Why this is lower than 83.1%: the other four languages.** On the same 71 exercises
+whole-file solved 59 and diff solved 61, a tie. cpp, go, java and rust together solved 95 of
+142 (67%). An earlier version of this doc blamed the diff format for an "8.9-point
+inflation"; that was wrong. Pass@1 on those 71 was lower here (14 against 33), and we have
+not established why.
 
-`user_asks` jumped from 0 (whole-file) to **158 of 225**. This is a property of the
-diff prompt, not of our stack — the community run on a completely different engine got
-**160**, within two cases. Each one costs an extra round trip, which is part of why
-s/case nearly doubled even though completion tokens per case went *down* slightly.
+**`user_asks: 158` counts prompts, not exercises.** 153 of them are "Attempt to fix lint
+errors?" on the 26 cpp exercises, because aider parses `.h` files as C and reports valid C++
+headers as broken. cpp alone took about 39% of the total time.
 
-### Community reference runs on the official 225-exercise harness
+### More reasoning: no visible gain for 3.3x the time (2026-12-22)
 
-Two runs shared on the aider Discord, both on the **real** harness (225 exercises, diff
-format, 6 languages) rather than ours. They are the control our own number lacks, and
-together they separate two effects we had conflated.
+30 exercises, 5 per language, fixed list in `bench/results/muse-glimmer-15/effort-subset-30.txt`.
+Same server and settings throughout, `max_tokens` 64,000:
 
-| | community, **medium** | community, **xhigh** | **ours**, medium |
+| effort | pass@1 | pass@2 | tokens/case | s/case | median s |
+|---|---:|---:|---:|---:|---:|
+| `medium`, from the 225 run | 7 | **24 / 30** | 3,975 | 72 | 44 |
+| `medium`, repeat | 9 | **22 / 30** | 4,086 | 67 | 42 |
+| `high` | 10 | **19 / 30** | 15,074 | 233 | 123 |
+| `xhigh` | 8 | **24 / 30** | 15,549 | 229 | 146 |
+
+- Paired by exercise, no two rows differ significantly. The largest gaps are `high` against
+  `xhigh` and against the first `medium` run (0 to 5 each, exact McNemar p = 0.06). Do not
+  read this as "`high` is worse"; with n=30 only a large effect would show.
+- Extra thinking did not rescue the hard ones: `cpp/meetup`, `cpp/parallel-letter-frequency`,
+  `java/go-counting`, `python/dot-dsl` and `python/go-counting` failed in all four runs.
+- **Long thinking can loop.** One `high` and one `xhigh` generation repeated itself until the
+  64,000-token cap (~3 minutes each). Always set `max_tokens` when raising effort.
+- The `high` run was interrupted after 18 exercises and resumed; the half-finished exercise
+  was rebuilt from source first.
+
+**Serve and bench at `medium`.**
+
+### Other people's runs, from the aider Discord
+
+None of these are ours.
+
+| | Muse Glimmer 1.5, `medium` | Qwen3.8-27B, `xhigh` | "llama.cpp xhigh" |
 |---|---:|---:|---:|
-| stack | vLLM, NVFP4, "basalt" | llama.cpp | llama.cpp, Q4_K_XL, DFlash2(20) |
-| test_cases | 225 | 225 | 71 |
-| edit_format | **diff** | diff | **whole** |
-| languages | 6 | 6 | python, javascript |
-| pass_rate_1 | 25.8 | — | 46.5 |
-| **pass_rate_2** | **73.3** | — | **81.7** |
-| well_formed | 99.6 | — | 100.0 |
-| user_asks | **160** | — | 0 |
-| prompt tok/case | **16,419** | — | 1,974 |
-| completion tok/case | 3,845 | ~88,000 (implied) | 3,398 |
-| **seconds_per_case** | **108.2** | **503.4** | **35.6** |
+| stack | NVFP4 with Basalt | NVFP4, RTX 5090 | llama.cpp |
+| cases / format | 225 / diff | 225 / diff | not stated |
+| pass@1 / pass@2 | 25.8 / **73.3** | 32.9 / **77.8** | not stated |
+| completion tokens/case | 3,845 | 30,878 | not stated |
+| prompt tokens/case | 16,419 | 12,546 | not stated |
+| s/case | 108.2 | 237.7 | 503.4 (~175 t/s) |
 
-**1. `xhigh` costs 4.65x over `medium`, and that is all it is.** 503.4 / 108.2 on
-identical harness, format and language set. Decode throughput is the *same* (~175 t/s);
-only token volume changes. Measured on our own server, holding the prompt fixed,
-throughput stays 100-142 t/s at every effort level while completion tokens scale
-roughly 173 -> 645 -> 1520 for low -> medium -> high. `xhigh` is not slow, it is
-verbose. **Bench and serve at `medium`.**
-
-Confirmed independently on our own box, same 3 exercises through our harness:
-
-| effort | s/case | completion tok/case | pass@1 |
-|---|---:|---:|---:|
-| medium | 27.0 | 2,558 | 33.3% |
-| **xhigh** | **107.9** | **9,362** | **33.3%** |
-
-**4.0x the wall time for 3.7x the tokens and no accuracy gain.** n=3 and pass@1 only,
-so the accuracy tie is weak evidence; the time/token ratio is not, and it independently
-reproduces the 4.65x derived from the two community runs.
-
-**2. Our 35.6 s/case is 3.0x faster than the same effort on the real harness**, and
-none of that is the model. Completion tokens per case are nearly identical
-(3,398 vs 3,845, +13%) — proof both ran at a genuine `medium`. What differs is
-**8.3x the prompt tokens** (16,419 vs 1,974): diff format ships the repo map and
-numbered file contents, so their wall time is prefill-dominated. Add six languages
-whose test runners (cargo, cmake, JVM) are far slower than pytest and node, and
-`user_asks` on 160 of 225 cases costing an extra round trip each.
-
-So the full 14.1x gap between the xhigh report and our run decomposes cleanly:
-**4.65x (xhigh vs medium) × 3.04x (their harness vs ours) = 14.1x**, against an
-observed 503.4 / 35.6 = 14.14x.
-
-**3. It calibrated how inflated our whole-file number was — and we have since measured
-it directly.** The basalt run scored **73.3% pass@2** against our whole-file
-**81.7-83.1%**, implying a ~10-point penalty for diff format plus four harder
-languages. Our own 225/diff run (above) came in at **74.2%**, an **8.9-point** drop —
-so the estimate was close, and is now superseded by a direct measurement.
-
-**The two 225/diff runs agree to within 0.9 points (2 exercises) — a tie.** Same model,
-same harness, same aider commit, same effort, completely different engine and quant:
-
-| | ours (llama.cpp Q4_K_XL + DFlash2 n_max=20) | community (vLLM NVFP4 + basalt) |
-|---|---:|---:|
-| pass_rate_2 | **74.2** | 73.3 |
-| pass_rate_1 | 23.6 | 25.8 |
-| percent_cases_well_formed | 99.6 | 99.6 |
-| num_malformed_responses | 1 | 1 |
-| user_asks | 158 | 160 |
-| completion tok/case | 3,722 | 3,845 |
-| prompt tok/case | 13,302 | 16,419 |
-| **seconds_per_case** | **64.3** | 108.2 |
-| total wall | **4.02 h** | 6.76 h |
-
-The conclusion worth keeping: **quant and engine do not meaningfully change this
-model's coding accuracy — they change its speed.** We are **1.68x faster per case** at
-the same score, which is consistent with the separately-measured finding that
-[NVFP4 is the wrong quant on Ampere](#why-nvfp4-loses-confirmed-by-measurement) and that DFlash2
-at `n_max=20` is worth +291% where basalt-style drafting on vLLM is worth far less.
-
-One caveat on the speed comparison: their run was on different hardware (an NVFP4 stack
-implies Blackwell), so the 1.68x is *stack vs stack*, not engine-vs-engine on identical
-silicon. The accuracy tie is the robust result; the speed figure is indicative.
+- [Basalt](https://github.com/jesdga95/basalt) is an inference **engine**, not a drafter. The
+  official version is Blackwell-only; Ampere forks exist and are untested here.
+- The first column is the same model, harness, aider commit and effort as our run: 165
+  solved against our 167, **a tie**. Its hardware is not stated, so the difference in time
+  (108.2 against 64.3 s/case) cannot be credited to the engine or the quant.
+- The 503.4 s/case report gives no model settings or harness beyond that line. Our own `xhigh`
+  subset took 229 s/case, 3.3x our `medium`, with 3.9x the tokens.
 
 ### Exact aider command (both runs)
 

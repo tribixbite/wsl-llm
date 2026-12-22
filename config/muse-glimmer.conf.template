@@ -25,3 +25,7 @@ PROXY_PORT=8090
 LAN_HOST=192.168.1.32
 MAX_TOKENS_HINT=4000
 PROXY_PARAMS=temperature=1.0,top_p=0.95,top_k=64
+
+# stock (default) or turbo. turbo = glimmer-turbo with Meta's INT4 files; it ignores QUANT,
+# LLAMA_BIN and DRAFT_N above. See docs/MUSE_GLIMMER_15.md.
+ENGINE=stock
