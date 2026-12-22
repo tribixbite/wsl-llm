@@ -4,7 +4,7 @@
 # This is the real `aider/benchmark/benchmark.py` (0.86.3.dev), NOT our in-house
 # bench/aider_multi.py. Use this one when the number needs to be comparable to the
 # published leaderboard or to runs shared by other people. Our harness sends WHOLE
-# files and covers 2 languages, which is ~10 points easier -- its `--edit-format`
+# files and covers only python and javascript, so its score is higher -- its `--edit-format`
 # flag is only a label in the YAML, it does not change what gets sent.
 #
 #   ./scripts/aider-polyglot-225.sh [RUN_NAME] [EFFORT]
@@ -17,7 +17,7 @@
 set -euo pipefail
 
 RUN_NAME="${1:-muse-glimmer-1.5-diff-225}"
-EFFORT="${2:-medium}"          # medium: xhigh costs ~4.5x for no measured gain
+EFFORT="${2:-medium}"          # medium: high/xhigh took ~3.3x as long for no visible gain (n=30)
 MODEL="${MODEL:-openai/muse-glimmer-1.5}"
 PORT="${PORT:-8092}"           # GPU 1 bench lane; never production
 CTX="${CTX:-65536}"
@@ -25,6 +25,7 @@ CTX="${CTX:-65536}"
 # The harness shuffles unseeded, so --num-tests is NOT reproducible; use this for A/B runs.
 KEYWORDS="${KEYWORDS:-}"
 # CONT=1 resumes an interrupted run: finished exercises are kept, half-done ones start over.
+# Pass the same RUN_NAME and KEYWORDS as the first time, or it goes on to all 225.
 MODE_FLAG=--new; [[ "${CONT:-0}" == 1 ]] && MODE_FLAG=--cont
 # Model settings path INSIDE the container (/benchmarks is ~/bench-run on the host).
 SETTINGS="${SETTINGS:-/aider/.aider.model.settings.yml}"
@@ -44,15 +45,17 @@ curl -sf -m 5 "http://127.0.0.1:$PORT/health" >/dev/null || {
 
 echo "== official aider polyglot: ${KEYWORDS:+SUBSET of }225 exercises, diff format, effort=$EFFORT =="
 if [[ "$MODE_FLAG" == --cont ]]; then
+  shopt -s nullglob; RUNS=("$BENCH"/*--"$RUN_NAME"); shopt -u nullglob
+  (( ${#RUNS[@]} == 1 )) || { echo "CONT=1 needs exactly one run named $RUN_NAME, found ${#RUNS[@]}" >&2; exit 1; }
+  RUN_DIR=${RUNS[0]}
   # The harness reuses an existing exercise folder as is, so drop any without a result.
   # Done in the container because it wrote those files as root.
   docker run --rm -v "$BENCH":/benchmarks aider-benchmark bash -c '
-    shopt -s nullglob
+    shopt -s nullglob; rm -f /benchmarks/.restart
     for d in /benchmarks/*--"$1"/*/exercises/practice/*/; do
       if [ -f "$d/.aider.chat.history.md" ] && [ ! -f "$d/.aider.results.json" ]; then
         rel=${d#/benchmarks/*--"$1"/}; echo "restarting $rel"; rm -rf "$d"; echo "$rel" >> /benchmarks/.restart; fi
     done' _ "$RUN_NAME"
-  RUN_DIR=$(ls -d "$BENCH"/*--"$RUN_NAME" | tail -1)
   if [[ -f "$BENCH/.restart" ]]; then
     while read -r rel; do
       docker run --rm -v "$BENCH":/benchmarks -v "$HOME/polyglot-benchmark":/src:ro aider-benchmark \

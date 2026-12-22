@@ -29,6 +29,7 @@ run_arm() { # <label> <llama-server> <model> <drafter> <stock|turbo>
   env "${env[@]}" "$bin" "${args[@]}" > "$LOG/speed-$label.log" 2>&1 & pid=$!
   for _ in $(seq 150); do curl -sf -m 2 "http://127.0.0.1:$PORT/health" >/dev/null && break
     kill -0 $pid 2>/dev/null || { echo "server died:"; tail -15 "$LOG/speed-$label.log"; return 0; }; sleep 2; done
+  rm -f "$TURBO/bench/results/$label.json"   # so a failed arm cannot leave old numbers behind
   python3 "$TURBO/bench/bench.py" "$label" --port "$PORT" --seeds "$SEEDS" || echo "bench failed for $label"
   echo "VRAM: $(nvidia-smi -i "$GPU" --query-gpu=memory.used --format=csv,noheader)"
   cp "$TURBO/bench/results/$label.json" "$OUT/" 2>/dev/null || true

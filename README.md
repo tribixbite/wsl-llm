@@ -92,7 +92,7 @@ hardware is not stated, so the difference in time says nothing about either engi
 
 ### Does more reasoning help?
 
-30 exercises (5 per language, fixed list), same server, diff format, two tries:
+30 exercises (5 per language, fixed list), stock llama.cpp, diff format, two tries:
 
 | `reasoning_effort` | solved | tokens/case | s/case |
 |---|---:|---:|---:|
@@ -171,7 +171,7 @@ llm info                # System info (GPU, PCIe, engines)
 
 ## Performance
 
-Nine prompts, three seeds each, 131k context with vision loaded, all tokens over all time
+Nine prompts, three seeds each, 131k context with vision loaded, generated tokens over generation time
 (`bench/muse-backend-speed.sh`, 2026-12-22):
 
 | t/s | write code | edit code | math | json | prose | long context | **all** |
@@ -203,7 +203,7 @@ What mattered on stock llama.cpp:
 - **`--spec-draft-n-max 20` is worth a further +54%** over llama.cpp's default of 3.
   Gains are uneven: code +76%, json +75%, prose roughly flat.
 - **NVFP4 is the wrong quant for Ampere** — measured 35% *slower*, since sm_86 has no
-  FP4 tensor cores and must dequantize in software. Use Unsloth `UD-Q4_K_XL`.
+  FP4 tensor cores and must dequantize in software. On stock llama.cpp use Unsloth `UD-Q4_K_XL`.
 
 ## Configuration
 
@@ -212,7 +212,7 @@ What mattered on stock llama.cpp:
 | Mode | temp | top_p | top_k | reasoning_effort |
 |------|-----:|------:|------:|---|
 | **All modes** | **1.0** | **0.95** | **64** | `xhigh` default |
-| Coding / agents | 1.0 | 0.95 | 64 | `high` |
+| Coding / agents | 1.0 | 0.95 | 64 | `high` (Meta's advice; we bench at `medium`) |
 | OCR / reading an image | **0.3** | 0.95 | 64 | `low` |
 
 `top_k` is **64**, not Qwen's 20 — do not carry Qwen sampling over. The model always

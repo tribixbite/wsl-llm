@@ -27,7 +27,8 @@ NGL="${NGL:-99}"
 #   3 -> 97.4 | 5 -> 117.6 | 8 -> 128.5 | 12 -> 131.6 | 16 -> 145.4
 #   20 -> 150.2 (peak) | 24 -> 145.7 | 32 -> 142.2
 # Deeper drafting helps structured output most (json 109 -> 206 t/s) and slightly
-# HURTS prose (76 -> 68), which drafts poorly. 20 is the overall optimum.
+# HURTS prose (76 -> 68), which drafts poorly. llama.cpp clamps anything above 15 to 15 (the
+# drafter's limit), so the 16-32 results above are one setting and their spread is noise.
 DRAFT_N="${DRAFT_N:-20}"
 
 QUANT="${QUANT:-UD-Q4_K_XL}"          # UD-Q4_K_XL (default) | NVFP4 | UD-Q3_K_XL ...
@@ -42,6 +43,7 @@ EXTRA=()
 # Its fast paths need Meta's INT4 files and a q8_0 cache; UD-Q4_K_XL only reaches 121 t/s.
 # Set the values here, never by repeating flags: llama-server ADDS repeated --spec-type values,
 # rejects the mix, and then serves with no drafter at all (54 t/s) instead of exiting.
+[[ "${ENGINE:-stock}" == stock || "$ENGINE" == turbo ]] || { echo "unknown ENGINE: $ENGINE (stock or turbo)" >&2; exit 1; }
 if [[ "${ENGINE:-stock}" == turbo ]]; then
   [[ "$MODE" == both || "$MODE" == fast ]] || { echo "ENGINE=turbo needs mode both or fast" >&2; exit 1; }
   T="${MUSE_INT4_DIR:-$HOME/models/muse-glimmer-15-int4}"

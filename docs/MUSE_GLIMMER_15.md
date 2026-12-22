@@ -174,7 +174,7 @@ evicted to host RAM keeps answering `/health` with 200 while decode collapses ~7
 Below 15 t/s it logs the eviction signature loudly. It never fails the unit — a
 restart loop at boot is worse than a slow server you can see in the journal.
 
-Note the readycheck reports ~40-50 t/s, *not* the 143.8 t/s headline: it is a
+Note the readycheck reports ~75 t/s (~40-50 on stock), *not* the 185 t/s headline: it is a
 64-token prose-ish generation where load-in and prefill dominate, and prose is
 exactly the case DFlash2 drafts worst. It is a liveness probe, not a benchmark.
 
@@ -182,8 +182,8 @@ exactly the case DFlash2 drafts worst. It is a liveness probe, not a benchmark.
 
 [glimmer-turbo](https://github.com/NevermindNilas/glimmer-turbo) patches llama.cpp with INT4
 kernels written for Ampere, tree drafting and fused q8_0 attention. Measured on GPU 1 at
-250 W, 131k context, vision projector on CPU, nine prompts x three seeds, all tokens over
-all time (`bench/muse-backend-speed.sh`, raw data in `bench/results/muse-glimmer-15/speed/`):
+250 W, 131k context, vision projector on CPU, nine prompts x three seeds, generated tokens
+over generation time (`bench/muse-backend-speed.sh`, raw data in `bench/results/muse-glimmer-15/speed/`):
 
 | t/s | stock 13562 | latest | latest, INT4 | **turbo, INT4** | turbo, UD-Q4_K_XL | stock again |
 |---|---:|---:|---:|---:|---:|---:|
@@ -292,7 +292,16 @@ llama.cpp has first-class support: `src/models/muse-glimmer.cpp`,
 #35170 (video frame sampling) and #35195 (BF16 accumulation in the graph). Our build
 was 2,903 commits behind and had 1.0 only; rebuilt for this.
 
-### Use Unsloth's GGUF, not Meta's, for the drafter
+### Is there an Unsloth INT4?
+
+Yes: `UD-Q4_K_XL` **is** it. [Unsloth's guide](https://unsloth.ai/docs/models/muse-glimmer#int4-qat-analysis)
+says it is converted from Meta's INT4 checkpoint and matches 99.90% of the trained weights, against
+96.59% for Meta's own GGUF, which glimmer-turbo needs. They measure the two as equally far from
+the full-precision model (mean KLD 0.0668 each). `UD-IQ4_XS` is closer (0.0311) at the same size,
+and `UD-Q5_K_XL` (0.0105, 21.8 GB) and up closer still, but whether that raises coding scores is
+untested, and Q5 leaves too little room on one 24 GB card for our context and drafter.
+
+### On stock llama.cpp, use Unsloth's GGUF for the drafter
 llama.cpp issue **#26894** (Glimmer 1.0 era): binding the DFlash drafter
 (`--spec-type draft-dflash`) crashed at load (`vector::_M_range_check`) when the
 **target** was Meta's official GGUF, while the same drafter worked against Unsloth's.
@@ -361,6 +370,10 @@ ctx 32768, `--parallel 1`, Meta sampling (temp 1.0 / top_p 0.95 / top_k 64),
 
 ### ⭐ Draft depth is worth +54% — `--spec-draft-n-max 20`
 
+> llama.cpp clamps this to **15**, the drafter's limit (`exceeds the trained block size 16`), so
+> the 16, 20, 24 and 32 rows ran the same setting and their spread is noise. The gain over the
+> default of 3 is real.
+
 llama.cpp defaults DFlash2 to **n_max=3** while the drafter's own `block_size` is 16.
 Raising it is the single largest free win found on this model. Full sweep, GPU 1,
 same config otherwise:
@@ -415,7 +428,7 @@ drafter attached** (61.7 vs 94.6), i.e. in the compute-bound batched *verificati
 step, where Ampere has to dequantize FP4 in software while K-quants hit hand-tuned
 CUDA MMQ kernels. So NVFP4 on sm_86 costs ~35% exactly where speculative decoding is
 supposed to pay off — on top of being a larger file (16.36 vs 15.69 GB) with lower
-QAT fidelity (96.59% vs 99.90%). **Use `UD-Q4_K_XL`.**
+QAT fidelity (96.59% vs 99.90%). **On stock llama.cpp use `UD-Q4_K_XL`.**
 
 ### Vision and multi-image
 
@@ -451,7 +464,7 @@ monitor proxy does capture and persist every inbound image: verified 300 images 
 disk under `~/.local/share/llm-monitor/images`, 9,560 of 10,091 logged requests
 carrying images, and the 16-image request stored all 16.
 
-### Versus the Qwen3.8-27B server it would replace
+### Versus the Qwen3.8-27B server it replaced
 
 | | Muse Glimmer 1.5 (GPU 1) | Qwen3.8-27B (GPU 0, production) |
 |---|---:|---:|
@@ -569,14 +582,15 @@ headers as broken. cpp alone took about 39% of the total time.
 ### More reasoning: no visible gain for 3.3x the time (2026-12-22)
 
 30 exercises, 5 per language, fixed list in `bench/results/muse-glimmer-15/effort-subset-30.txt`.
-Same server and settings throughout, `max_tokens` 64,000:
+The three 2026-12-22 runs shared one stock server and a 64,000 `max_tokens` cap. The first row
+is taken from the 225 run (32,000 cap, never reached on these exercises):
 
 | effort | pass@1 | pass@2 | tokens/case | s/case | median s |
 |---|---:|---:|---:|---:|---:|
-| `medium`, from the 225 run | 7 | **24 / 30** | 3,975 | 72 | 44 |
+| `medium`, from the 225 run | 7 | **24 / 30** | 3,975 | 72 | 43 |
 | `medium`, repeat | 9 | **22 / 30** | 4,086 | 67 | 42 |
-| `high` | 10 | **19 / 30** | 15,074 | 233 | 123 |
-| `xhigh` | 8 | **24 / 30** | 15,549 | 229 | 146 |
+| `high` | 10 | **19 / 30** | 15,074 | 233 | 114 |
+| `xhigh` | 8 | **24 / 30** | 15,549 | 229 | 134 |
 
 - Paired by exercise, no two rows differ significantly. The largest gaps are `high` against
   `xhigh` and against the first `medium` run (0 to 5 each, exact McNemar p = 0.06). Do not
@@ -610,6 +624,17 @@ None of these are ours.
   (108.2 against 64.3 s/case) cannot be credited to the engine or the quant.
 - The 503.4 s/case report gives no model settings or harness beyond that line. Our own `xhigh`
   subset took 229 s/case, 3.3x our `medium`, with 3.9x the tokens.
+
+### Higher scores other people report (checked 2026-12-22)
+
+| who | score | setup | sample |
+|---|---|---|---|
+| [u/createthiscom](https://www.reddit.com/r/LocalLLaMA/comments/1yq7px1/i_like_to_try_new_models_muse_glimmer_15_anyone/) | "79 - 80%" | `UD-Q4_K_XL` and NVFP4, llama.cpp; effort not stated | not stated |
+| [u/timelordmm](https://www.reddit.com/r/LocalLLM/comments/1yp8i9y/glimmer_15_is_3x_slower_than_qwen_4_35b_in/) | 34 of 34 | Meta INT4, llama.cpp, one RTX 3090 | python only (ours: 30 of 34) |
+| [mariolukas.de](https://www.mariolukas.de/lokale-llm-coding-benchmark-aider-rx-7600-xt/) | 73% | `UD-Q4_K_XL`, llama.cpp, `medium`, diff | 33 exercises |
+
+The first uses the same model file and engine type we did, so neither explains the gap to our
+74.2%. Effort is the untested candidate: ours was `medium`. An 81.4% report could not be found.
 
 ### Exact aider command (both runs)
 
@@ -650,7 +675,7 @@ same host, same port, same no-auth proxy — only the model name changed.
 | Model name | **`muse-glimmer-1.5`** |
 | Context | **131072** |
 | Recommended max_tokens | 4000 (min 1000) |
-| Draft depth | 15 with draft trees (stock: 20) |
+| Draft depth | 15 with draft trees (stock: 20 requested, clamped to 15) |
 | API key | none (`not-needed`) |
 | Backend | glimmer-turbo, `ENGINE=turbo` in `~/muse-glimmer.conf` (stock: llama.cpp 13562) |
 
@@ -669,7 +694,7 @@ Stock llama.cpp, measured **through the proxy** at 131k context on GPU 0 (three 
 VRAM (stock) 18.91 / 24.5 GB — 5.7 GB headroom. The 131k context costs nothing measurable:
 this beats the 32k GPU 1 figure, since only 13 of 52 layers hold a growing KV cache.
 
-### Verified end-to-end
+### Verified end-to-end (stock, 2026-12-21)
 - timed text generation via proxy — 0.97 s
 - LAN `192.168.1.32:8090` — reachable, correct reply
 - **3-image prompt** — read `ALPHA-11, BETA-22, GAMMA-33` correctly in 13.9 s
