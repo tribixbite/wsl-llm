@@ -1,6 +1,7 @@
 # Muse Glimmer 1.5 30B — upgrade from Qwen3.8-27B (desktop `matilda`, 2× RTX 3090)
 
-**Status:** in production on GPU 0 since 2026-12-21, replacing Qwen3.8-27B.
+**Status:** in production on GPU 0 since 2026-12-21, replacing Qwen3.8-27B. Engine: glimmer-turbo since
+2026-12-22; sections dated earlier describe stock llama.cpp.
 **Date:** 2026-12-21. Model released 2026-12-18, so everything here is days old —
 re-check upstream before trusting any "not supported yet" claim.
 
@@ -88,7 +89,7 @@ The upgrade was requested as "nvfp4 unsloth muse glimmer 30b". The model is righ
    Meta's INT4 QAT checkpoint with **99.90% of weights matching the trained values**,
    versus **96.59%** for Meta's own GGUF — and it is **smaller** (15.69 vs 16.36 GB).
 
-So the production pick is **`UD-Q4_K_XL`**. The NVFP4 GGUF was downloaded anyway and
+So the pick for stock llama.cpp is **`UD-Q4_K_XL`**. The NVFP4 GGUF was downloaded anyway and
 measured head-to-head on GPU 1 so the comparison is evidence, not assertion — see
 *Measured results* below.
 
@@ -102,7 +103,7 @@ failing to load and then emitting one repeated token.
 | `UD-IQ2_XXS` | 10.74 GB | yes, lots of room |
 | `UD-Q2_K_XL` | 12.44 GB | yes |
 | `UD-Q3_K_XL` | 14.12 GB | yes |
-| **`UD-Q4_K_XL`** ⭐ | **15.69 GB** | **yes — production pick** |
+| **`UD-Q4_K_XL`** ⭐ | **15.69 GB** | **yes — pick for stock llama.cpp** |
 | `NVFP4` | 16.36 GB | loads, but see above |
 | `UD-Q5_K_M` | 19.19 GB | tight; no room for both drafter and vision |
 | `UD-Q5_K_XL` | 21.78 GB | no |
@@ -126,7 +127,7 @@ Two units, both `enabled`:
 
 | unit | what | port |
 |---|---|---|
-| `muse-glimmer.service` | llama.cpp server, GPU 0, DFlash2 n_max=20, vision | 18020 |
+| `muse-glimmer.service` | glimmer-turbo server (`ENGINE=turbo`), GPU 0, vision | 18020 |
 | `muse-monitor.service` | `llm-monitor.py` proxy + dashboard, LAN-facing | 8090 |
 
 Tunables live in **`~/muse-glimmer.conf`** (template:
@@ -177,14 +178,14 @@ Note the readycheck reports ~40-50 t/s, *not* the 143.8 t/s headline: it is a
 64-token prose-ish generation where load-in and prefill dominate, and prose is
 exactly the case DFlash2 drafts worst. It is a liveness probe, not a benchmark.
 
-## glimmer-turbo — 2.1x faster than production (2026-12-22)
+## ⭐ glimmer-turbo — production engine since 2026-12-22, 2.1x faster than stock
 
 [glimmer-turbo](https://github.com/NevermindNilas/glimmer-turbo) patches llama.cpp with INT4
 kernels written for Ampere, tree drafting and fused q8_0 attention. Measured on GPU 1 at
 250 W, 131k context, vision projector on CPU, nine prompts x three seeds, all tokens over
 all time (`bench/muse-backend-speed.sh`, raw data in `bench/results/muse-glimmer-15/speed/`):
 
-| t/s | current | latest | latest, INT4 | **turbo, INT4** | turbo, UD-Q4_K_XL | current again |
+| t/s | stock 13562 | latest | latest, INT4 | **turbo, INT4** | turbo, UD-Q4_K_XL | stock again |
 |---|---:|---:|---:|---:|---:|---:|
 | write code | 77 | 78 | 78 | **163** | 110 | 78 |
 | edit code | 122 | 123 | 98 | **273** | 164 | 123 |
@@ -200,11 +201,16 @@ all time (`bench/muse-backend-speed.sh`, raw data in `bench/results/muse-glimmer
 
 - It needs **Meta's own INT4 files** and a q8_0 cache. With `UD-Q4_K_XL` it reaches 121.
 - **Updating llama.cpp gains nothing**: `a1798caa4` is 36 commits newer and measures the same.
-- Run it with `ENGINE=turbo ./scripts/serve-muse-glimmer.sh both`. Production still uses stock.
+- **Build** (commit `b8068df` on llama.cpp `e922afc`): `git clone` the repo to `~/glimmer-turbo` and
+  run its `install.sh` with at most 6 build jobs (more has overheated this CPU). Ours was built with
+  CUDA 12.9 for arch 86, and runs on the 12.6 runtime the service uses. The two model files go in
+  `~/models/muse-glimmer-15-int4`; the vision projector still comes from `~/models/muse-glimmer-15`.
+- **Switch:** set `ENGINE=turbo` or `ENGINE=stock` in `~/muse-glimmer.conf`, then
+  `sudo systemctl restart muse-glimmer` (about 40 s offline).
 
 **Quality and features, same tests on both engines** (30-exercise subset, `medium`):
 
-| | production setup | glimmer-turbo |
+| | stock llama.cpp | glimmer-turbo |
 |---|---:|---:|
 | aider, solved of 30 | 24 and 22 (two runs) | **23** |
 | aider, s/case | 72 and 67 | **41** |
@@ -223,7 +229,7 @@ all time (`bench/muse-backend-speed.sh`, raw data in `bench/results/muse-glimmer
 
 ## Faster-backend survey (2026-12-21) — superseded at the top by glimmer-turbo
 
-The 143.8 below averages three prompts; production does 87 on the nine-prompt mix above. The
+The 143.8 below averages three prompts; stock does 87 on the nine-prompt mix above. The
 ExLlamaV3 figures came from someone else's prompts, so ratios between the two are rough.
 
 Checked every alternative runtime. **The biggest win was inside llama.cpp itself**
@@ -644,23 +650,23 @@ same host, same port, same no-auth proxy — only the model name changed.
 | Model name | **`muse-glimmer-1.5`** |
 | Context | **131072** |
 | Recommended max_tokens | 4000 (min 1000) |
-| DFlash2 draft depth | **20** (`--spec-draft-n-max`) |
+| Draft depth | 15 with draft trees (stock: 20) |
 | API key | none (`not-needed`) |
-| Backend | llama.cpp build 13562 |
+| Backend | glimmer-turbo, `ENGINE=turbo` in `~/muse-glimmer.conf` (stock: llama.cpp 13562) |
 
 ```bash
-CTX=131072 PORT=18020 GPU=0 ./scripts/serve-muse-glimmer.sh both
+ENGINE=turbo CTX=131072 PORT=18020 GPU=0 ./scripts/serve-muse-glimmer.sh both
 python3 scripts/llm-monitor.py --port 8090 --upstream http://127.0.0.1:18020
 ```
 
-Measured **through the proxy** at 131k context on GPU 0:
+Stock llama.cpp, measured **through the proxy** at 131k context on GPU 0 (three prompts):
 
 | | prose | code | json | **avg** |
 |---|---:|---:|---:|---:|
-| production, draft depth **20** ⭐ | 68.9 | 175.0 | 187.7 | **143.8 t/s** |
-| production, draft depth 3 (before tuning) | 77.1 | 105.0 | 112.2 | 98.1 t/s |
+| stock, draft depth **20** | 68.9 | 175.0 | 187.7 | **143.8 t/s** |
+| stock, draft depth 3 (before tuning) | 77.1 | 105.0 | 112.2 | 98.1 t/s |
 
-VRAM 18.91 / 24.5 GB — 5.7 GB headroom. The 131k context costs nothing measurable:
+VRAM (stock) 18.91 / 24.5 GB — 5.7 GB headroom. The 131k context costs nothing measurable:
 this beats the 32k GPU 1 figure, since only 13 of 52 layers hold a growing KV cache.
 
 ### Verified end-to-end

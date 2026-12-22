@@ -92,7 +92,8 @@ llm info                # System info (GPU, PCIe, engines)
 
 | Model | File | Size | Architecture | Engine |
 |-------|------|------|-------------|--------|
-| **Muse Glimmer 1.5-30B** ⭐ (PRODUCTION, GPU 0) | `~/models/muse-glimmer-15/Muse-Glimmer-1.5-30B-UD-Q4_K_XL.gguf` | 15.7 GiB | muse-glimmer dense VLM, 1M ctx, DFlash2 drafter | **llama.cpp 13562** — see `docs/MUSE_GLIMMER_15.md` |
+| **Muse Glimmer 1.5-30B** ⭐ (PRODUCTION, GPU 0) | `~/models/muse-glimmer-15-int4/Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf` | 14.6 GiB | muse-glimmer dense VLM, 1M ctx, DFlash drafter | **glimmer-turbo** (`~/glimmer-turbo`, `ENGINE=turbo` in `~/muse-glimmer.conf`) — see `docs/MUSE_GLIMMER_15.md` |
+| Muse Glimmer 1.5-30B (rollback: `ENGINE=stock`) | `~/models/muse-glimmer-15/Muse-Glimmer-1.5-30B-UD-Q4_K_XL.gguf` | 14.6 GiB | same, DFlash2 drafter | llama.cpp 13562 |
 | Qwen3.8-27B (superseded 2026-12-21, rollback) | `~/qwen38-vllm/models2/Qwen3.8-27B-W4A16-AutoRound` | ~16 GiB | qwen38 hybrid VLM + MTP head | vLLM 0.28 — see `docs/QWEN38_PRODUCTION_SPEC.md` |
 | Qwen3.6-35B-A3B (daily driver, prior) | `~/models/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf` | 22.4 GiB | qwen3.6 MoE (10 attn + 30 DeltaNet, head_dim=128, 3B active) | **Madreag turboquant** |
 | Qwen3.6-27B (deep-thinking option) | `~/models/Qwen3.6-27B-UD-Q4_K_XL.gguf` | 17.6 GiB | qwen3.6 Dense hybrid (16 attn + 48 DeltaNet, head_dim=256, 27B all-active) | Madreag turboquant or vLLM+MTP |
@@ -110,7 +111,7 @@ llm info                # System info (GPU, PCIe, engines)
 
 | Service | Port | Description |
 |---------|------|-------------|
-| **`muse-glimmer`** ⭐ | 18020 | **PRODUCTION** — Muse Glimmer 1.5 on GPU 0 (llama.cpp, DFlash2 n_max=20, vision) |
+| **`muse-glimmer`** ⭐ | 18020 | **PRODUCTION** — Muse Glimmer 1.5 on GPU 0 (glimmer-turbo, vision) |
 | **`muse-monitor`** ⭐ | 8090 | **PRODUCTION** — llm-monitor proxy + dashboard, LAN-facing |
 | ~~`llama-server`~~ | 8080 | **DISABLED 2026-12-21** — Qwen 3.6 turboquant; would fight for GPU 0 at boot |
 | ~~`qwen38-vision`~~ | — | **DISABLED 2026-12-21** — Qwen3.8 vision on GPU 1 |
@@ -296,7 +297,7 @@ install -m 0755 build/bin/llama-server ~/llama-cpp-turboquant/llama-server
 
 ## Reference Docs
 
-- `docs/MUSE_GLIMMER_15.md` — ⭐ **CURRENT PRODUCTION: Muse Glimmer 1.5 30B** (Meta, Dec 2026). **74.2% pass@2** on the official 225-exercise diff harness (83.1% on the house harness, which only covers python+js), **87 t/s** on a nine-prompt mix (143.8 on the old three-prompt test), 131k ctx, vision + unlimited multi-image. Why **NVFP4 is wrong on Ampere** (measured 35% slower — use Unsloth `UD-Q4_K_XL`), DFlash2 = 2.54x and `--spec-draft-n-max 20` is a further **+54%**, sampling top_k **64**, **glimmer-turbo measured 2.1x faster** (185 t/s, opt-in via `ENGINE=turbo`), `high`/`xhigh` showed no gain over `medium` for ~3.3x the time (n=30), the faster-backend survey, and the **systemd** setup (`muse-glimmer` + `muse-monitor`; `SendSIGKILL=no` because SIGKILL leaks WSL2 VRAM)
+- `docs/MUSE_GLIMMER_15.md` — ⭐ **CURRENT PRODUCTION: Muse Glimmer 1.5 30B** (Meta, Dec 2026). **74.2% pass@2** on the official 225-exercise diff harness (83.1% on the house harness, which only covers python+js), **185 t/s** on a nine-prompt mix with glimmer-turbo, production since 2026-12-22 (stock llama.cpp: 87; the old 143.8 averaged three prompts), 131k ctx, vision + unlimited multi-image. Why **NVFP4 is wrong on Ampere** (measured 35% slower — use Unsloth `UD-Q4_K_XL`), DFlash2 = 2.54x and `--spec-draft-n-max 20` is a further **+54%**, sampling top_k **64**, `high`/`xhigh` showed no gain over `medium` for ~3.3x the time (n=30), the faster-backend survey, and the **systemd** setup (`muse-glimmer` + `muse-monitor`; `SendSIGKILL=no` because SIGKILL leaks WSL2 VRAM)
 - `docs/QWEN38_PRODUCTION_SPEC.md` — ⚠️ **SUPERSEDED** by Muse Glimmer; kept as the Qwen3.8 record + rollback recipe (`MAX_SEQS=1` trap, multi-image `MM_IMAGES=8`)
 - `docs/QWEN38_RESULTS.md` — Qwen3.8-27B measured matrix: throughput, quality, vision, dead ends
 - `docs/WINDOWS_HANDOFF.md` — Prioritized task list for a Windows-side agent (power caps, TP=2, engine bake-off)

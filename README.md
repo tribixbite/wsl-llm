@@ -1,10 +1,11 @@
 # WSL-LLM
 
 Local LLM inference on WSL2 + NVIDIA. Currently serves **Meta Muse Glimmer 1.5 30B
-with 131k context and vision** on a single RTX 3090, via llama.cpp with a DFlash2
-speculative drafter: **87 t/s** over a nine-prompt mix (54 for prose, 122 for code edits).
+with 131k context and vision** on a single RTX 3090, via
+[glimmer-turbo](https://github.com/NevermindNilas/glimmer-turbo) (patched llama.cpp) with a
+speculative drafter: **185 t/s** over a nine-prompt mix (126 for prose, 273 for code edits).
 
-**Stack:** llama.cpp (`muse-glimmer.service`) → llm-monitor proxy + dashboard
+**Stack:** glimmer-turbo's llama-server (`muse-glimmer.service`) → llm-monitor proxy + dashboard
 (`muse-monitor.service`, LAN :8090) → any OpenAI-compatible client.
 
 See [docs/MUSE_GLIMMER_15.md](docs/MUSE_GLIMMER_15.md) for the full measured record.
@@ -127,7 +128,7 @@ sudo ./scripts/install-muse-service.sh        # Muse Glimmer as a boot service
 
 | Component | Port | Description |
 |-----------|------|-------------|
-| **`muse-glimmer`** ⭐ | 18020 | Muse Glimmer 1.5 on GPU 0 — llama.cpp, DFlash2 n_max=20, vision |
+| **`muse-glimmer`** ⭐ | 18020 | Muse Glimmer 1.5 on GPU 0 — glimmer-turbo (`ENGINE=turbo`), vision |
 | **`muse-monitor`** ⭐ | 8090 | llm-monitor proxy + dashboard, LAN-facing, logs every request |
 | LiteLLM | 4000 | OpenAI-compatible proxy with API key management |
 | Open WebUI | 3000 | ChatGPT-like web interface |
@@ -175,17 +176,19 @@ Nine prompts, three seeds each, 131k context with vision loaded, all tokens over
 
 | t/s | write code | edit code | math | json | prose | long context | **all** |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| production (llama.cpp 13562, `UD-Q4_K_XL`) | 77 | 122 | 129 | 103 | 54 | 149 | **87** |
+| stock llama.cpp 13562, `UD-Q4_K_XL` (production until 2026-12-22) | 77 | 122 | 129 | 103 | 54 | 149 | **87** |
 | llama.cpp `a1798caa4` (36 commits newer) | 78 | 123 | 131 | 104 | 55 | 151 | **87** |
-| [glimmer-turbo](https://github.com/NevermindNilas/glimmer-turbo), Meta INT4 files | 163 | 273 | 287 | 231 | 126 | 256 | **185** |
+| **glimmer-turbo, Meta INT4 files (production)** | 163 | 273 | 287 | 231 | 126 | 256 | **185** |
 
-glimmer-turbo is opt-in (`ENGINE=turbo ./scripts/serve-muse-glimmer.sh`), not production.
-On the 30-exercise subset it solved 23 (production: 24 and 22) at 41 s/case instead of about 70,
-and passed the same image, tool-call and 75k-token recall checks.
+Production moved to glimmer-turbo on 2026-12-22 (`ENGINE=turbo` in `~/muse-glimmer.conf`; set it
+to `stock` and restart to go back). On the 30-exercise subset it solved 23 against 24 and 22 for
+stock, at 41 s/case instead of about 70, and passed the same image, tool-call and 75k-token
+recall checks. It must be built and its model files downloaded separately; see
+[the doc](docs/MUSE_GLIMMER_15.md). The 225-exercise score above was measured on stock.
 
 The older table below averages only three prompts, two of them easy to draft, so its 143.8
-overstates everyday speed. It is still valid for comparing its own rows. Streaming decode, `decode_TPS = completion_tokens / (wall − ttft)`, 800-token
-generations, 250 W cap, `--parallel 1`:
+overstates everyday speed. It is still valid for comparing its own rows (stock llama.cpp,
+`decode_TPS = completion_tokens / (wall − ttft)`, 800-token generations, 250 W cap, `--parallel 1`):
 
 | Config | prose | code | json | **avg** |
 |---|---:|---:|---:|---:|
@@ -194,7 +197,7 @@ generations, 250 W cap, `--parallel 1`:
 | Q4_K_XL + vision, no drafter | 39.1 | 39.0 | 38.8 | 39.0 |
 | NVFP4 + DFlash2(3) + vision | 48.9 | 67.0 | 69.4 | 61.7 |
 
-Two findings that account for most of the speed:
+What mattered on stock llama.cpp:
 
 - **The DFlash2 drafter is worth 2.5–3.7×.** Without it, 39 t/s.
 - **`--spec-draft-n-max 20` is worth a further +54%** over llama.cpp's default of 3.
