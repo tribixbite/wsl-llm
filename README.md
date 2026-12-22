@@ -15,7 +15,7 @@ See [docs/MUSE_GLIMMER_15.md](docs/MUSE_GLIMMER_15.md) for the full measured rec
 ## Where this actually lands vs. frontier models
 
 Our aider score comes from the **official 225-exercise diff-format harness**
-(**74.2% pass@2**), so it can be compared with the published leaderboard. The earlier
+(**74.2% pass@2** at `medium` reasoning, **78.7%** at `xhigh`), so it can be compared with the published leaderboard. The earlier
 83.1% covered only 71 python and javascript exercises.
 
 ### Artificial Analysis Intelligence Index v5.1 — the one apples-to-apples source
@@ -68,6 +68,9 @@ a far smaller gap than the general index, for a model you run locally for free.
 The **official** `aider/benchmark/benchmark.py` over all **225 exercises in diff format**
 (aider `0.86.3.dev`, commit `5dc9490`, `--tries 2`, `reasoning_effort medium`):
 **74.2% pass@2**, 23.6% pass@1, 99.6% well-formed, 64.3 s/case, 4.0 hours.
+At `xhigh` on glimmer-turbo: **78.7% pass@2**, 30.2% pass@1, 107.3 s/case, 6.7 hours.
+
+By language, at `medium`:
 
 | language | n | pass@1 | pass@2 | s/case |
 |---|---:|---:|---:|---:|
@@ -82,7 +85,7 @@ The in-house whole-file harness scored 83.1% because it only covers python and
 javascript, not because its format is easier: on the same 71 exercises whole-file solved
 59 and diff solved 61. Use it for engine A/B tests only.
 
-On the frozen leaderboard, 74.2% would sit above `claude-opus-4 (32k thinking)` (72.0%)
+On the frozen leaderboard, both 74.2% and 78.7% would sit above `claude-opus-4 (32k thinking)` (72.0%)
 and below `o3 (high)` (81.3%).
 
 Another user on the aider Discord ran the same model at the same effort on the same
@@ -92,7 +95,12 @@ hardware is not stated, so the difference in time says nothing about either engi
 
 ### Does more reasoning help?
 
-30 exercises (5 per language, fixed list), stock llama.cpp, diff format, two tries:
+**Probably.** Over all 225 exercises, `xhigh` solved 177 against 167 for `medium`. The first-try
+gain (68 against 53) is statistically significant; the two-try gain is not (p = 0.13). The
+`xhigh` run also used the faster engine and Meta's INT4 files, so effort is the likely cause,
+not a proven one. It used 4x the tokens and 1.7x the time per case.
+
+An earlier test on 30 exercises (5 per language, fixed list), stock llama.cpp, diff format, two tries:
 
 | `reasoning_effort` | solved | tokens/case | s/case |
 |---|---:|---:|---:|
@@ -101,8 +109,8 @@ hardware is not stated, so the difference in time says nothing about either engi
 | `high` | 19 / 30 | 15,074 | 233 |
 | `xhigh` | 24 / 30 | 15,549 | 229 |
 
-**No gain was visible for about 3.3x the time**, so we run at `medium`. Thirty exercises
-can only show a large difference: no pair of rows is statistically distinguishable.
+Thirty exercises can only show a large difference: no pair of rows is statistically
+distinguishable. Use `xhigh` for hard coding work and `medium` when speed matters.
 
 ---
 

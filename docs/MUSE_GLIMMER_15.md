@@ -483,7 +483,7 @@ depth of 3.
 
 ### Quality, house harness (aider polyglot, whole-file) — **83.1% pass@2**
 
-> **For external comparison use the 74.2% from the official 225/diff run below.**
+> **For external comparison use the official 225/diff runs below: 74.2% at `medium`, 78.7% at `xhigh`.**
 > This is the *house* harness: 71 python and javascript exercises, whole-file editing, for
 > A/B testing engines. Its score is higher because of the languages, not the edit format.
 
@@ -579,7 +579,41 @@ not established why.
 errors?" on the 26 cpp exercises, because aider parses `.h` files as C and reports valid C++
 headers as broken. cpp alone took about 39% of the total time.
 
-### More reasoning: no visible gain for 3.3x the time (2026-12-22)
+### Full 225 at `xhigh`: **78.7% pass@2** (2026-12-22)
+
+Same harness and aider commit as the `medium` run, but on glimmer-turbo with Meta's INT4 files,
+`max_tokens` 64,000 and a 3,600 s timeout. Results:
+`bench/results/muse-glimmer-15/aider-polyglot-225-xhigh-2026-12-22.yml`.
+
+| | `medium` (stock llama.cpp) | `xhigh` (glimmer-turbo) |
+|---|---:|---:|
+| pass@1 | 53 (23.6%) | **68 (30.2%)** |
+| pass@2 | 167 (74.2%) | **177 (78.7%)** |
+| completion tokens/case, mean / median | 3,722 / 2,655 | 15,002 / 8,466 |
+| s/case, mean / median | 64.3 / 42.9 | 107.3 / 61.9 |
+| total time | 4.0 h | 6.7 h |
+
+| language | n | `medium` pass@2 | `xhigh` pass@1 | `xhigh` pass@2 | s/case | tokens/case |
+|---|---:|---:|---:|---:|---:|---:|
+| cpp | 26 | 65.4% | 11.5% | **76.9%** | 395 | 50,826 |
+| go | 39 | 74.4% | 43.6% | **76.9%** | 63 | 9,501 |
+| java | 47 | 57.4% | 29.8% | **70.2%** | 72 | 10,714 |
+| javascript | 49 | 85.7% | 26.5% | **81.6%** | 73 | 10,620 |
+| python | 34 | 88.2% | 29.4% | **88.2%** | 62 | 8,631 |
+| rust | 30 | 73.3% | 36.7% | **80.0%** | 78 | 12,200 |
+
+- **pass@1 improved significantly** (25 exercises gained, 10 lost, exact McNemar p = 0.017).
+  **pass@2 is 10 higher but could still be chance** (23 gained, 13 lost, p = 0.13).
+- The engine and model file changed along with the effort, so effort is the likely cause of the
+  gain, not a proven one. On the 30-exercise subset glimmer-turbo and stock tied at `medium`.
+- `xhigh` used 4.0x the tokens. The faster engine kept that to 1.7x the time per case.
+- Java and C++ gained most. JavaScript went from 42 to 40.
+- Two test timeouts and two exhausted-context reports counted as they fell; nothing was rerun.
+- 35 exercises failed in both runs, 190 passed in at least one.
+
+### The earlier 30-exercise effort test (2026-12-22)
+
+> Too small to show the gain that the full `xhigh` run above found on pass@1.
 
 30 exercises, 5 per language, fixed list in `bench/results/muse-glimmer-15/effort-subset-30.txt`.
 The three 2026-12-22 runs shared one stock server and a 64,000 `max_tokens` cap. The first row
@@ -602,7 +636,7 @@ is taken from the 225 run (32,000 cap, never reached on these exercises):
 - The `high` run was interrupted after 18 exercises and resumed; the half-finished exercise
   was rebuilt from source first.
 
-**Serve and bench at `medium`.**
+**Use `xhigh` for hard coding work and for a best score; `medium` when speed matters.**
 
 ### Other people's runs, from the aider Discord
 
@@ -634,7 +668,8 @@ None of these are ours.
 | [mariolukas.de](https://www.mariolukas.de/lokale-llm-coding-benchmark-aider-rx-7600-xt/) | 73% | `UD-Q4_K_XL`, llama.cpp, `medium`, diff | 33 exercises |
 
 The first uses the same model file and engine type we did, so neither explains the gap to our
-74.2%. Effort is the untested candidate: ours was `medium`. An 81.4% report could not be found.
+74.2% at `medium`. At `xhigh` we score 78.7%, about the same as that report. An 81.4% report could
+not be found; it would be 183 solved against our 177, within run-to-run variation.
 
 ### Exact aider command (both runs)
 

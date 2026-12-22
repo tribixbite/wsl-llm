@@ -17,7 +17,7 @@
 set -euo pipefail
 
 RUN_NAME="${1:-muse-glimmer-1.5-diff-225}"
-EFFORT="${2:-medium}"          # medium: high/xhigh took ~3.3x as long for no visible gain (n=30)
+EFFORT="${2:-medium}"          # xhigh scored 78.7% vs 74.2% for 4x the tokens; needs max_tokens 64000 (SETTINGS)
 MODEL="${MODEL:-openai/muse-glimmer-1.5}"
 PORT="${PORT:-8092}"           # GPU 1 bench lane; never production
 CTX="${CTX:-65536}"

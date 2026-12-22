@@ -220,7 +220,7 @@ Do NOT use greedy decoding (temp=0). Model performance degrades.
 | Mode | temp | top_p | top_k | reasoning_effort |
 |------|-----:|------:|------:|---|
 | **All modes** (same as Glimmer 1.0) | **1.0** | **0.95** | **64** | `xhigh` default |
-| Coding / agents | 1.0 | 0.95 | 64 | **`high`** (we bench at `medium`) |
+| Coding / agents | 1.0 | 0.95 | 64 | **`xhigh`** (78.7% on aider 225; `medium` 74.2%, faster) |
 | Quick extraction | 1.0 | 0.95 | 64 | `low` / `medium` |
 | OCR / reading an image | **0.3** | 0.95 | 64 | `low` |
 
@@ -297,7 +297,7 @@ install -m 0755 build/bin/llama-server ~/llama-cpp-turboquant/llama-server
 
 ## Reference Docs
 
-- `docs/MUSE_GLIMMER_15.md` — ⭐ **CURRENT PRODUCTION: Muse Glimmer 1.5 30B** (Meta, Dec 2026). **74.2% pass@2** on the official 225-exercise diff harness (83.1% on the house harness, which only covers python+js), **185 t/s** on a nine-prompt mix with glimmer-turbo, production since 2026-12-22 (stock llama.cpp: 87; the old 143.8 averaged three prompts), 131k ctx, vision + unlimited multi-image. Why **NVFP4 is wrong on Ampere** (measured 35% slower — use Unsloth `UD-Q4_K_XL`), DFlash2 = 2.54x and `--spec-draft-n-max 20` is a further **+54%**, sampling top_k **64**, `high`/`xhigh` showed no gain over `medium` for ~3.3x the time (n=30), the faster-backend survey, and the **systemd** setup (`muse-glimmer` + `muse-monitor`; `SendSIGKILL=no` because SIGKILL leaks WSL2 VRAM)
+- `docs/MUSE_GLIMMER_15.md` — ⭐ **CURRENT PRODUCTION: Muse Glimmer 1.5 30B** (Meta, Dec 2026). **78.7% pass@2** at `xhigh`, **74.2%** at `medium` on the official 225-exercise diff harness (83.1% on the house harness, which only covers python+js), **185 t/s** on a nine-prompt mix with glimmer-turbo, production since 2026-12-22 (stock llama.cpp: 87; the old 143.8 averaged three prompts), 131k ctx, vision + unlimited multi-image. Why **NVFP4 is wrong on Ampere** (measured 35% slower — use Unsloth `UD-Q4_K_XL`), DFlash2 = 2.54x and `--spec-draft-n-max 20` is a further **+54%**, sampling top_k **64**, `xhigh` beats `medium` on pass@1 (68 vs 53 of 225, p=0.017; pass@2 177 vs 167, p=0.13) for 4x the tokens, the faster-backend survey, and the **systemd** setup (`muse-glimmer` + `muse-monitor`; `SendSIGKILL=no` because SIGKILL leaks WSL2 VRAM)
 - `docs/QWEN38_PRODUCTION_SPEC.md` — ⚠️ **SUPERSEDED** by Muse Glimmer; kept as the Qwen3.8 record + rollback recipe (`MAX_SEQS=1` trap, multi-image `MM_IMAGES=8`)
 - `docs/QWEN38_RESULTS.md` — Qwen3.8-27B measured matrix: throughput, quality, vision, dead ends
 - `docs/WINDOWS_HANDOFF.md` — Prioritized task list for a Windows-side agent (power caps, TP=2, engine bake-off)

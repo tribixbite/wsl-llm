@@ -1,0 +1,31 @@
+# Muse Glimmer 1.5 30B (Meta INT4 Q4_K + drafter) on glimmer-turbo b8068df, reasoning_effort xhigh
+# Single RTX 3090 @ 250 W, WSL2. Official aider/benchmark/benchmark.py in Docker.
+# Launched with: scripts/aider-polyglot-225.sh turbo-xhigh-225 xhigh (max_tokens 64000, timeout 3600)
+- dirname: 2026-12-22-14-04-12--turbo-xhigh-225
+  test_cases: 225
+  model: openai/muse-glimmer-1.5
+  edit_format: diff
+  commit_hash: 5dc9490
+  reasoning_effort: xhigh
+  pass_rate_1: 30.2
+  pass_rate_2: 78.7
+  pass_num_1: 68
+  pass_num_2: 177
+  percent_cases_well_formed: 99.6
+  error_outputs: 4
+  num_malformed_responses: 1
+  num_with_malformed_responses: 1
+  user_asks: 131
+  lazy_comments: 0
+  syntax_errors: 0
+  indentation_errors: 0
+  exhausted_context_windows: 2
+  prompt_tokens: 2822826
+  completion_tokens: 3375388
+  test_timeouts: 2
+  total_tests: 225
+  command: aider --model openai/muse-glimmer-1.5
+  date: 2026-12-22
+  versions: 0.86.3.dev
+  seconds_per_case: 107.3
+  total_cost: 0.0000
