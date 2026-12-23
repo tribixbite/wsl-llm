@@ -19,11 +19,13 @@ streaming, so behaviour is unchanged for the client.
 
 import argparse
 import base64
+import hashlib
 import json
 import os
 import re
 import threading
 import time
+import urllib.error
 import urllib.request
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -45,6 +47,7 @@ IMG_KEEP = 300                       # most-recent images kept on disk
 MIME_EXT = {"image/png": "png", "image/jpeg": "jpg", "image/jpg": "jpg",
             "image/webp": "webp", "image/gif": "gif"}
 IMAGES = {}                        # id -> (mime, bytes)
+IMG_KEYS = {}                      # content hash -> id, so a resent image is stored once
 LOCK = threading.Lock()
 DATA_URI = re.compile(r"^data:([^;]+);base64,(.*)$", re.S)
 
@@ -387,37 +390,204 @@ def _connect_info():
     }
 
 
-def _harvest(messages):
-    """Pull plain text and any inline images out of an OpenAI messages array."""
+def _save_data_uri(url, imgs):
+    """Store one inline image; agents resend every image each turn, so key by content."""
+    mo = DATA_URI.match(url)
+    if not mo:
+        imgs.append({"id": None, "mime": "remote-url", "url": url[:200]})
+        return
+    try:
+        raw = base64.b64decode(mo.group(2))
+    except Exception:
+        return
+    key = _img_key(raw)
+    with LOCK:
+        IMAGES[key] = (mo.group(1), raw)
+        for old in list(IMAGES)[:-60]:
+            IMAGES.pop(old, None)
+    _img_save(key, mo.group(1), raw)
+    imgs.append({"id": key, "mime": mo.group(1), "bytes": len(raw)})
+
+
+def _img_key(raw):
+    """Name an image by first-seen time plus content hash, reusing the name if already stored."""
+    digest = hashlib.sha1(raw).hexdigest()[:16]
+    with LOCK:
+        known = IMG_KEYS.get(digest)
+        if not known:
+            known = IMG_KEYS[digest] = f"{int(time.time()*1000)}_{digest}"
+            for old in list(IMG_KEYS)[:-IMG_KEEP]:
+                IMG_KEYS.pop(old, None)
+    return known
+
+
+def _tool_text(name, args):
+    """One readable line per tool call, for the dashboard."""
+    if not isinstance(args, str):
+        args = json.dumps(args, ensure_ascii=False)
+    return f"[tool call] {name}({args})"
+
+
+def _harvest(body):
+    """Pull plain text and inline images out of a request.
+
+    Handles OpenAI chat (`messages`), Anthropic (`messages` + `system`) and OpenAI
+    Responses (`input` + `instructions`) bodies.
+    """
     texts, imgs = [], []
-    for m in messages or []:
-        c = m.get("content")
-        if isinstance(c, str):
-            texts.append(f"{m.get('role','?')}: {c}")
-            continue
-        for part in c or []:
+
+    def parts(role, content):
+        if isinstance(content, str):
+            texts.append(f"{role}: {content}")
+            return
+        for part in content or []:
             if not isinstance(part, dict):
                 continue
-            if part.get("type") == "text":
-                texts.append(f"{m.get('role','?')}: {part.get('text','')}")
-            elif part.get("type") == "image_url" or "image_url" in part:
-                url = (part.get("image_url") or {}).get("url", "")
-                mo = DATA_URI.match(url)
-                if mo:
-                    try:
-                        raw = base64.b64decode(mo.group(2))
-                    except Exception:
-                        continue
-                    key = f"{int(time.time()*1000)}_{len(IMAGES)}"
-                    with LOCK:
-                        IMAGES[key] = (mo.group(1), raw)
-                        for old in list(IMAGES)[:-60]:
-                            IMAGES.pop(old, None)
-                    _img_save(key, mo.group(1), raw)
-                    imgs.append({"id": key, "mime": mo.group(1), "bytes": len(raw)})
-                else:
-                    imgs.append({"id": None, "mime": "remote-url", "url": url[:200]})
+            kind = part.get("type")
+            if kind in ("text", "input_text", "output_text"):
+                texts.append(f"{role}: {part.get('text', '')}")
+            elif kind == "tool_use":
+                texts.append(f"{role}: {_tool_text(part.get('name'), part.get('input'))}")
+            elif kind == "tool_result":
+                parts("tool", part.get("content"))
+            elif kind == "image":                       # Anthropic
+                src = part.get("source") or {}
+                _save_data_uri(src.get("url") or
+                               f"data:{src.get('media_type')};base64,{src.get('data', '')}", imgs)
+            elif "image_url" in part:                   # chat: {"url": ..}, Responses: plain string
+                url = part["image_url"]
+                _save_data_uri((url.get("url", "") if isinstance(url, dict) else url) or "", imgs)
+
+    system = body.get("system") or body.get("instructions")
+    if system:
+        parts("system", system)
+    messages = body.get("messages") or body.get("input") or []
+    if isinstance(messages, str):
+        messages = [{"role": "user", "content": messages}]
+    for m in messages:
+        if not isinstance(m, dict):
+            continue
+        role = m.get("role", "?")
+        if m.get("type") == "function_call":
+            texts.append(f"assistant: {_tool_text(m.get('name'), m.get('arguments'))}")
+        elif m.get("type") == "function_call_output":
+            parts("tool", m.get("output"))
+        else:
+            parts(role, m.get("content"))
+        for tc in m.get("tool_calls") or []:
+            fn = tc.get("function") or {}
+            texts.append(f"{role}: {_tool_text(fn.get('name'), fn.get('arguments'))}")
     return "\n".join(texts), imgs
+
+
+class StreamSniffer:
+    """Collect reply, reasoning, tool calls and usage from any of the three stream formats."""
+
+    def __init__(self):
+        self.reply, self.reason, self.tools = [], [], {}
+        self.usage, self.ntok = None, 0
+
+    def _tool(self, key, name=None, args=None):
+        slot = self.tools.setdefault(key, ["", ""])
+        slot[0] += name or ""
+        slot[1] += args or ""
+
+    def feed(self, o):
+        """Take one decoded event; True if it carried generated tokens."""
+        text = reason = tool = None
+        kind = o.get("type") or ""
+        if o.get("choices"):                                    # OpenAI chat
+            d = o["choices"][0].get("delta") or {}
+            text = d.get("content")
+            # counting only `content` badly undercounts decode t/s on thinking models
+            reason = d.get("reasoning") or d.get("reasoning_content")
+            for tc in d.get("tool_calls") or []:
+                fn = tc.get("function") or {}
+                self._tool(tc.get("index", 0), fn.get("name"), fn.get("arguments"))
+                tool = True
+        elif kind == "content_block_start":                     # Anthropic
+            block = o.get("content_block") or {}
+            if block.get("type") == "tool_use":
+                self._tool(o.get("index"), block.get("name"))
+                tool = True
+        elif kind == "content_block_delta":
+            d = o.get("delta") or {}
+            text, reason = d.get("text"), d.get("thinking")
+            if d.get("partial_json"):
+                self._tool(o.get("index"), args=d["partial_json"])
+                tool = True
+        elif kind == "response.output_item.added":              # OpenAI Responses
+            item = o.get("item") or {}
+            if item.get("type") == "function_call":
+                self._tool(o.get("output_index"), item.get("name"))
+                tool = True
+        elif kind == "response.function_call_arguments.delta":
+            self._tool(o.get("output_index"), args=o.get("delta"))
+            tool = True
+        elif kind == "response.output_text.delta":
+            text = o.get("delta")
+        elif kind in ("response.reasoning_text.delta", "response.reasoning_summary_text.delta"):
+            reason = o.get("delta")
+        usage = (o.get("usage") or (o.get("message") or {}).get("usage")
+                 or (o.get("response") or {}).get("usage"))
+        if usage:
+            # Anthropic sends input counts first and output counts last: keep both
+            self.usage = _norm_usage({**(self.usage or {}), **usage})
+        if text:
+            self.reply.append(text)
+        if reason:
+            self.reason.append(reason)
+        if text or reason or tool:
+            self.ntok += 1
+            return True
+        return False
+
+    def reply_text(self):
+        calls = [_tool_text(n, a) for n, a in self.tools.values()]
+        return "\n".join(p for p in ["".join(self.reply), *calls] if p)
+
+
+def _norm_usage(u):
+    """Add the OpenAI chat names to Anthropic/Responses usage, which the dashboard reads."""
+    if "output_tokens" in u:
+        u["completion_tokens"] = u["output_tokens"]
+        cached = u.get("cache_read_input_tokens")
+        # Anthropic counts cached tokens separately; Responses includes them
+        u["prompt_tokens"] = (u.get("input_tokens") or 0) + (cached or 0)
+        if cached is None:
+            cached = (u.get("input_tokens_details") or {}).get("cached_tokens")
+        u["prompt_tokens_details"] = {"cached_tokens": cached or 0}
+    return u
+
+
+def _reply_of(o):
+    """(reply incl. tool calls, reasoning, finish reason) of a non-streamed response."""
+    texts, reason, finish = [], [], None
+    if o.get("choices"):
+        ch = o["choices"][0]
+        msg = ch.get("message") or {}
+        finish = ch.get("finish_reason")
+        texts.append(msg.get("content") or ch.get("text") or "")
+        reason.append(msg.get("reasoning") or msg.get("reasoning_content") or "")
+        for tc in msg.get("tool_calls") or []:
+            fn = tc.get("function") or {}
+            texts.append(_tool_text(fn.get("name"), fn.get("arguments")))
+    else:
+        finish = o.get("stop_reason") or o.get("status")
+        for item in (o.get("content") if isinstance(o.get("content"), list) else o.get("output")) or []:
+            kind = item.get("type")
+            if kind == "text":
+                texts.append(item.get("text") or "")
+            elif kind == "thinking":
+                reason.append(item.get("thinking") or "")
+            elif kind == "tool_use":
+                texts.append(_tool_text(item.get("name"), item.get("input")))
+            elif kind == "function_call":
+                texts.append(_tool_text(item.get("name"), item.get("arguments")))
+            elif kind in ("message", "reasoning"):
+                for c in item.get("content") or []:
+                    (texts if kind == "message" else reason).append(c.get("text") or "")
+    return "\n".join(t for t in texts if t), "\n".join(r for r in reason if r), finish
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -548,7 +718,7 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(raw or b"{}")
             rec["model"] = body.get("model")
             rec["stream"] = bool(body.get("stream"))
-            text, imgs = _harvest(body.get("messages"))
+            text, imgs = _harvest(body)
             rec["text"] = text[-8000:]
             rec["prompt_chars"] = len(text)
             rec["images"] = imgs
@@ -562,6 +732,14 @@ class Handler(BaseHTTPRequestHandler):
         t0 = time.time()
         try:
             up = urllib.request.urlopen(req, timeout=3600)
+        except urllib.error.HTTPError as e:
+            # Pass the server's own status and message on: an agent has to see
+            # "exceeds the available context size" (400) to know it must compact.
+            detail = e.read()
+            rec["usage"] = {"error": f"HTTP {e.code}: {detail.decode('utf8', 'replace')[:500]}"}
+            _record(rec)
+            return self._send(e.code, detail,
+                              e.headers.get("Content-Type", "application/json"))
         except Exception as e:
             rec["usage"] = {"error": str(e)}
             _record(rec)
@@ -576,9 +754,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Connection", "close")
             self.end_headers()
             ttft = None
-            ntok = 0
-            usage = None
-            reply_parts, reason_parts = [], []
+            sniff = StreamSniffer()
             try:
                 for line in up:
                     client_line = _compat_sse_line(line)
@@ -594,34 +770,19 @@ class Handler(BaseHTTPRequestHandler):
                         o = json.loads(payload)
                     except Exception:
                         continue
-                    ch = o.get("choices") or []
-                    if ch:
-                        d_ = ch[0].get("delta") or {}
-                        # Qwen3.8 streams thinking in `reasoning`/`reasoning_content`;
-                        # counting only `content` badly undercounts decode t/s.
-                        c_ = d_.get("content")
-                        r_ = d_.get("reasoning") or d_.get("reasoning_content")
-                        if c_ or r_:
-                            if ttft is None:
-                                ttft = time.time() - t0
-                            ntok += 1
-                        if c_:
-                            reply_parts.append(c_)
-                        if r_:
-                            reason_parts.append(r_)
-                    if o.get("usage"):
-                        usage = o["usage"]
+                    if isinstance(o, dict) and sniff.feed(o) and ttft is None:
+                        ttft = time.time() - t0
             except Exception:
                 pass
             wall = time.time() - t0
-            tok = (usage or {}).get("completion_tokens") or ntok
-            rec["usage"] = usage or {"completion_tokens": ntok}
+            tok = (sniff.usage or {}).get("completion_tokens") or sniff.ntok
+            rec["usage"] = sniff.usage or {"completion_tokens": sniff.ntok}
             rec["ttft_ms"] = round((ttft or 0) * 1000)
             rec["decode_tps"] = round(tok / max(wall - (ttft or 0), 1e-6), 1)
-            full = "".join(reply_parts)
+            full = sniff.reply_text()
             rec["reply_chars"] = len(full)
             rec["reply"] = full[:8000]
-            rec["reasoning"] = "".join(reason_parts)[:8000]
+            rec["reasoning"] = "".join(sniff.reason)[:8000]
             _record(rec)
             return
 
@@ -629,22 +790,18 @@ class Handler(BaseHTTPRequestHandler):
         wall = time.time() - t0
         try:
             o = json.loads(data)
-            rec["usage"] = o.get("usage")
-            u_ = o.get("usage") or {}
+            u_ = _norm_usage(o.get("usage") or {})
+            rec["usage"] = u_ or None
             ct = u_.get("completion_tokens")
             if ct:
                 rec["decode_tps"] = round(ct / max(wall, 1e-6), 1)
             rt = (u_.get("completion_tokens_details") or {}).get("reasoning_tokens")
             if rt:
                 rec["reasoning_tokens"] = rt
-            ch = (o.get("choices") or [{}])[0]
-            msg = ch.get("message") or {}
-            full = msg.get("content") or ""
+            full, reasoning, rec["finish"] = _reply_of(o)
             rec["reply_chars"] = len(full)
             rec["reply"] = full[:8000]
-            rec["reasoning"] = (msg.get("reasoning")
-                                or msg.get("reasoning_content") or "")[:8000]
-            rec["finish"] = ch.get("finish_reason")
+            rec["reasoning"] = reasoning[:8000]
         except Exception:
             pass
         _record(rec)

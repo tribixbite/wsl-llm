@@ -1,0 +1,82 @@
+{
+  // OpenCode 2 on the local Muse Glimmer server. Install: scripts/setup-opencode.sh
+  // Skills come from ~/.claude/skills and ~/.agents/skills, rules from ~/.config/opencode/AGENTS.md
+  // (all three written by ~/git/envyx/install.sh), project rules from each repo's AGENTS.md or CLAUDE.md.
+  "$schema": "https://opencode.ai/config.json",
+  "model": "glimmer/muse-glimmer-1.5",
+  "update": "notify",
+  "providers": {
+    "glimmer": {
+      "name": "Muse Glimmer (nzxt)",
+      "package": "@opencode/ai/providers/openai-compatible",
+      // the relay, so every agent turn shows up on the dashboard
+      "settings": { "baseURL": "http://127.0.0.1:8090/v1", "apiKey": "not-needed" },
+      "compatibility": { "reasoningField": "reasoning_content", "maxTokensField": "max_tokens" },
+      "models": {
+        "muse-glimmer-1.5": {
+          "name": "Muse Glimmer 1.5 30B",
+          "capabilities": {
+            "tools": true,
+            "input": ["text", "image"],
+            "output": ["text"],
+            "reasoning": { "supported": true, "effort": ["low", "medium", "high", "xhigh"] }
+          },
+          // context must match CTX in ~/muse-glimmer.conf
+          "limit": { "context": 131072, "output": 32000 },
+          "settings": { "reasoningEffort": "medium" },
+          "variants": [
+            { "id": "low", "settings": { "reasoningEffort": "low" } },
+            { "id": "medium", "settings": { "reasoningEffort": "medium" } },
+            { "id": "high", "settings": { "reasoningEffort": "high" } },
+            { "id": "xhigh", "settings": { "reasoningEffort": "xhigh" } }
+          ]
+        }
+      }
+    }
+  },
+  // The last matching rule wins. These mirror the hard rules in AGENTS.md, for a model that may forget them.
+  "permissions": [
+    { "action": "shell", "resource": "git push *", "effect": "ask" },
+    { "action": "shell", "resource": "git reset *", "effect": "ask" },
+    { "action": "shell", "resource": "git clean *", "effect": "ask" },
+    { "action": "shell", "resource": "git checkout -- *", "effect": "ask" },
+    { "action": "shell", "resource": "git restore *", "effect": "ask" },
+    { "action": "shell", "resource": "gh *", "effect": "ask" },
+    { "action": "shell", "resource": "sudo *", "effect": "ask" },
+    { "action": "shell", "resource": "rm -rf *", "effect": "ask" },
+    // written for the phone; not usable on this machine
+    { "action": "skill", "resource": "termux-*", "effect": "deny" },
+    { "action": "skill", "resource": "android-termux-build", "effect": "deny" },
+    { "action": "skill", "resource": "bambustudio-on-termux-aarch64", "effect": "deny" },
+    { "action": "skill", "resource": "running-x86-binaries-on-termux", "effect": "deny" },
+    { "action": "skill", "resource": "zig-on-termux", "effect": "deny" },
+    { "action": "skill", "resource": "x11-playwright-testing", "effect": "deny" },
+    { "action": "skill", "resource": "cfc-browser-automation", "effect": "deny" },
+    { "action": "skill", "resource": "kitesurf-browser", "effect": "deny" },
+    { "action": "read", "resource": "*api-keys.env", "effect": "deny" },
+    { "action": "read", "resource": "*/.config/sops/*", "effect": "deny" }
+  ],
+  // Policies are hard limits: nothing in a session can approve past them.
+  "policies": [
+    // Without this, OpenCode also offers its hosted "free" models, and every Bedrock model it can
+    // reach through ~/.aws credentials. Only the local model may see code from here.
+    { "action": "provider.use", "resource": "*", "effect": "deny" },
+    { "action": "provider.use", "resource": "glimmer", "effect": "allow" },
+    // SIGKILL on a GPU process leaks WSL2 VRAM until `wsl --shutdown`
+    { "action": "tool.use", "resource": "shell:kill -9 *", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:kill -KILL *", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:kill -SIGKILL *", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:kill -s KILL *", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:kill -s 9 *", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:pkill -9 *", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:pkill -KILL *", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:killall -9 *", "effect": "deny" }
+  ],
+  // Reached through Code Mode, so their tool definitions stay out of the prompt until used.
+  "mcp": {
+    "servers": {
+      "context7": { "type": "remote", "url": "https://mcp.context7.com/mcp", "oauth": false },
+      "deepwiki": { "type": "remote", "url": "https://mcp.deepwiki.com/mcp", "oauth": false }
+    }
+  }
+}
