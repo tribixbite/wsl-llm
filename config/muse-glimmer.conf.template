@@ -31,7 +31,7 @@ PROXY_PARAMS=temperature=1.0,top_p=0.95,top_k=64
 ENGINE=stock
 
 # --- vision, and glimmer-turbo from commit 37769c2 (measured in docs/MUSE_GLIMMER_15.md) -------
-# Read images on the GPU: about 3 GB of VRAM, 5 to 17 times faster.
+# Read images on the GPU: about 3 GB of VRAM, 3 to 17 times faster.
 #MMPROJ_GPU=1
 # Detail limit per image. llama.cpp stops at 1024, the model supports 4096.
 #IMAGE_MAX_TOKENS=4096
