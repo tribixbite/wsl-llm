@@ -4,7 +4,7 @@
 #   ./serve-muse-glimmer.sh [both|fast|vision|text]
 #
 # Modes:
-#   both   (default) vision + DFlash2 drafter; projector on CPU so they coexist
+#   both   (default) vision + DFlash2 drafter; projector on CPU unless MMPROJ_GPU=1
 #   fast   DFlash2 drafter, no vision
 #   vision vision only, no drafter
 #   text   plain, no drafter, no vision  (baseline for A/B)
@@ -38,6 +38,12 @@ MMPROJ="$D/mmproj-Muse-Glimmer-1.5-30B-Q8_0.gguf"
 SPEC_TYPE=draft-dflash2
 EXTRA=()
 
+# Vision, measured 2026-12-22 on glimmer-turbo (docs/MUSE_GLIMMER_15.md, "Vision settings"):
+#   MMPROJ_GPU=1       read images on the GPU: 3 s instead of 37 s for a page, about 3 GB of VRAM
+#   IMAGE_MAX_TOKENS=4096  the model's own limit; llama.cpp stops at 1024 and small text is lost
+[[ "$MODE" != both || "${MMPROJ_GPU:-0}" == 1 ]] || EXTRA+=( --no-mmproj-offload )
+[[ -z "${IMAGE_MAX_TOKENS:-}" ]] || EXTRA+=( --image-max-tokens "$IMAGE_MAX_TOKENS" )
+
 # ENGINE=turbo: glimmer-turbo (github.com/NevermindNilas/glimmer-turbo), a llama.cpp patch with
 # Ampere INT4 kernels and draft trees. 185 vs 87 t/s on bench/muse-backend-speed.sh, 2026-12-22.
 # Its fast paths need Meta's INT4 files and a q8_0 cache; UD-Q4_K_XL only reaches 121 t/s.
@@ -51,8 +57,9 @@ if [[ "${ENGINE:-stock}" == turbo ]]; then
   QUANT=INT4-Q4_K; DRAFT_N=15; SPEC_TYPE=draft-dflash
   MODEL="$T/Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf"
   DRAFT="$T/dflash-Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf"
-  export SPEC_TREE_N=32 SPEC_TREE_GROW=0.01,0.5,0.8 LLAMA_ARG_BATCH=1536
-  EXTRA=( -ngld 999 -ctk q8_0 -ctv q8_0 )
+  # builds from 37769c2 on take a 4th number: 0.01,0.5,0.8,0.1 (smaller trees at long contexts)
+  export SPEC_TREE_N=32 SPEC_TREE_GROW="${SPEC_TREE_GROW:-0.01,0.5,0.8}" LLAMA_ARG_BATCH=1536
+  EXTRA+=( -ngld 999 -ctk q8_0 -ctv q8_0 )
 fi
 
 [[ -f "$MODEL" ]] || { echo "missing $MODEL" >&2; exit 1; }
@@ -71,7 +78,7 @@ ARGS=(
 )
 
 case "$MODE" in
-  both)   ARGS+=( --mmproj "$MMPROJ" --no-mmproj-offload
+  both)   ARGS+=( --mmproj "$MMPROJ"
                   -md "$DRAFT" --spec-type "$SPEC_TYPE" --spec-draft-n-max "$DRAFT_N" ) ;;
   fast)   ARGS+=( --no-mmproj -md "$DRAFT" --spec-type "$SPEC_TYPE" --spec-draft-n-max "$DRAFT_N" ) ;;
   vision) ARGS+=( --mmproj "$MMPROJ" ) ;;

@@ -29,3 +29,11 @@ PROXY_PARAMS=temperature=1.0,top_p=0.95,top_k=64
 # stock (default) or turbo. turbo = glimmer-turbo with Meta's INT4 files; it ignores QUANT,
 # LLAMA_BIN and DRAFT_N above. See docs/MUSE_GLIMMER_15.md.
 ENGINE=stock
+
+# --- vision, and glimmer-turbo from commit 37769c2 (measured in docs/MUSE_GLIMMER_15.md) -------
+# Read images on the GPU: about 3 GB of VRAM, 5 to 17 times faster.
+#MMPROJ_GPU=1
+# Detail limit per image. llama.cpp stops at 1024, the model supports 4096.
+#IMAGE_MAX_TOKENS=4096
+#TURBO_BIN=/home/YOU/glimmer-turbo-next/llama.cpp/build/bin/llama-server
+#SPEC_TREE_GROW=0.01,0.5,0.8,0.1

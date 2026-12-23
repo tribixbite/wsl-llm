@@ -227,6 +227,59 @@ over generation time (`bench/muse-backend-speed.sh`, raw data in `bench/results/
   mix, logged one error and served with no drafter at 54 t/s. That run (21/30, 100 s/case) is
   discarded. After any flag change, check that `timings.draft_n` in a reply is above 0.
 
+### Vision settings, context size and the 2026-12-22 engine update (measured on GPU 1)
+
+| | projector on CPU, 1,024 tokens | GPU, 1,024 | **GPU, 4,096** |
+|---|---:|---:|---:|
+| 6 small images | 22.4 s | 1.5 s | **1.3 s** |
+| page 1240x1754, 22 px text | 36.6 s, 39/40 rows | 2.9 s, 40/40 | **7.1 s, 40/40** |
+| screenshot 1920x1080, 14 px text | 39.0 s, 25/40 | 4.7 s, 26/40 | **7.8 s, 38/40** |
+| 4K screenshot, 20 px text | 38.7 s, 4/40 | 4.5 s, 6/40 | **12.4 s, 38/40** |
+| VRAM of the whole card, MiB | 17,672 (131k context) | 20,960 (262k) | 22,252 (262k) |
+
+One run each, random six-character ids, `reasoning_effort` low, temperature 0.3. About 950 MiB of the VRAM was in use before.
+
+- **`MMPROJ_GPU=1` and `IMAGE_MAX_TOKENS=4096`** turn this on. 4,096 is also what Meta's own server example uses.
+- **262,144 tokens of context fit with it.** At 233,105 prompt tokens it found 10 of 10 planted numbers and read an
+  image after them. Reading took 233 s (1,009 t/s), the next turn read 141 tokens and wrote at 88 t/s. VRAM stayed at 22.3 GB.
+- **Engine commit `37769c2`** against `b8068df`, both built with CUDA 12.9, four answers per length:
+
+| context | read, old / new | write, old / new |
+|---|---:|---:|
+| 8,000 | 1591 / 1575 t/s | 212 / 216 t/s |
+| 60,000 | 1410 / 1421 | 194 / 185 |
+| 110,000 | 1098 / 1140 | 165 / 169 |
+
+  Reading gains 4 % at 110k. The writing differences are within run-to-run noise. It needs
+  `SPEC_TREE_GROW=0.01,0.5,0.8,0.1`; the test build is in `~/glimmer-turbo-next`.
+- Video input needs `ffmpeg` and `ffprobe`, which are not installed here.
+
+## Coding agents
+
+`scripts/setup-opencode.sh` installs OpenCode 2 with `config/opencode/opencode.jsonc`. It loads the envyx skills from
+`~/.claude/skills` and `~/.agents/skills`, global rules from `~/.config/opencode/AGENTS.md`, project `AGENTS.md` files, plugins, and
+MCP servers (Context7 and DeepWiki are set up). `opencode` starts it; `--model glimmer/muse-glimmer-1.5#xhigh` picks the effort.
+
+- **Only the local model is allowed** (`provider.use` policy). Without it OpenCode also lists its hosted free models and
+  every Bedrock model that `~/.aws` credentials can reach.
+- `git push`, `git reset`, `sudo`, `gh` and `rm -rf` ask first; SIGKILL commands are blocked. `opencode run --auto` approves
+  the ones that ask, but not the blocked ones. This is a guard against mistakes, not a sandbox.
+
+Four agents, three runs each, same task: repair a small TypeScript library with failing tests, add a missing function, commit.
+Scored with eight hidden tests, `medium` effort (Claude Code's own effort setting was left alone):
+
+| agent | solved | seconds | first prompt, tokens | rules and skills |
+|---|---:|---|---:|---|
+| **OpenCode 2.6.7** | 3/3 | 53, 47, 56 | 16,114 | all, plus permissions, plugins and MCP |
+| Pi 1.11.0 | 3/3 | 38, 39, 43 | 6,239 | `~/.agents/skills`; smallest prompt |
+| Codex 0.153.2 | 3/3 | 46, 51, 48 | 10,770 | `~/.agents/skills` |
+| Claude Code 2.1.354 | 3/3 | 83, 83, 69 | 14,882 | all, but Anthropic does not support other models |
+
+One small task does not rank them; it shows all four can drive this model. Later turns reuse the prompt cache and read only what is new.
+
+The relay passes the server's own error codes on (it used to answer 502 to everything), so an agent sees a full context and can
+compact, and it records tool calls for the chat, Anthropic and Responses APIs. That needs a `muse-monitor` restart to go live.
+
 ## Faster-backend survey (2026-12-21) — superseded at the top by glimmer-turbo
 
 The 143.8 below averages three prompts; stock does 87 on the nine-prompt mix above. The
@@ -451,6 +504,8 @@ at all**. The only ceiling is context. Measured through the production proxy:
 At ~90 tokens/image against a 131,072 context, well over a thousand images fit in
 principle; 16 were read without a single mistake. Per-image cost scales linearly and
 accuracy did not degrade with count.
+
+(These times are with the projector on the CPU; see "Vision settings" for the GPU.)
 
 Relevant knobs: llama.cpp caps image tokens at **1024 by default though the model
 supports 4096** — raise with `--image-max-tokens` for detailed or high-resolution
