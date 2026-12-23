@@ -76,7 +76,7 @@ At ~30s/problem (sequential, max-num-seqs=1):
 ## To get a representative full-1054 number
 
 Would require:
-- vLLM stability fix (the CUDA-error-999 issue from CLAUDE.md — possibly needs WSL reboot to clean GPU state)
+- vLLM stability fix (the CUDA-error-999 issue from AGENTS.md — possibly needs WSL reboot to clean GPU state)
 - Thinking ON with 16k+ token budget (~5-10 hours runtime for full set)
 - Possibly Best-of-N with N≥3 to match Qwen's evaluation methodology
 

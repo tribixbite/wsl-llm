@@ -107,7 +107,7 @@ beat the baseline at the required sampling temp.
 ## Reproduce
 
 ```bash
-# build (use -j6 to avoid CPU thermal trips — see CLAUDE.md)
+# build (use -j6 to avoid CPU thermal trips — see AGENTS.md)
 cd ~/lucebox-hub/server
 cmake -B build -S . -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_ARCHITECTURES=86 -DDFLASH27B_ENABLE_BSA=ON
 cmake --build build --target dflash_server -j6

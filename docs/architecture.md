@@ -193,3 +193,119 @@ See [BIOS_AND_SYSTEM_OPTIMIZATION.md](BIOS_AND_SYSTEM_OPTIMIZATION.md) for the f
 - [BENCHMARKS.md](BENCHMARKS.md) -- Full benchmark tables, all engines, all configs
 - [OPTIMIZATION_FINDINGS.md](OPTIMIZATION_FINDINGS.md) -- vLLM tuning, Coder-Next optimization, why things did not help
 - [BIOS_AND_SYSTEM_OPTIMIZATION.md](BIOS_AND_SYSTEM_OPTIMIZATION.md) -- Complete BIOS settings, Windows registry, root cause analysis
+
+
+---
+
+# Appendix: the retired Qwen stack (until 2026-12-21)
+
+Moved word for word from `CLAUDE.md` on 2026-12-22, when it became `AGENTS.md`. "Primary" and
+"production" below describe that time; the current server is in `MUSE_GLIMMER_15.md`.
+
+### Current Models
+
+| Model | File | Size | Architecture | Engine |
+|-------|------|------|-------------|--------|
+| **Muse Glimmer 1.5-30B** ⭐ (PRODUCTION, GPU 0) | `~/models/muse-glimmer-15-int4/Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf` | 14.6 GiB | muse-glimmer dense VLM, 1M ctx, DFlash drafter | **glimmer-turbo** (`~/glimmer-turbo`, `ENGINE=turbo` in `~/muse-glimmer.conf`) — see `docs/MUSE_GLIMMER_15.md` |
+| Muse Glimmer 1.5-30B (rollback: `ENGINE=stock`) | `~/models/muse-glimmer-15/Muse-Glimmer-1.5-30B-UD-Q4_K_XL.gguf` | 14.6 GiB | same, DFlash2 drafter | llama.cpp 13562 |
+| Qwen3.8-27B (superseded 2026-12-21, rollback) | `~/qwen38-vllm/models2/Qwen3.8-27B-W4A16-AutoRound` | ~16 GiB | qwen38 hybrid VLM + MTP head | vLLM 0.28 — see `docs/QWEN38_PRODUCTION_SPEC.md` |
+| Qwen3.6-35B-A3B (daily driver, prior) | `~/models/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf` | 22.4 GiB | qwen3.6 MoE (10 attn + 30 DeltaNet, head_dim=128, 3B active) | **Madreag turboquant** |
+| Qwen3.6-27B (deep-thinking option) | `~/models/Qwen3.6-27B-UD-Q4_K_XL.gguf` | 17.6 GiB | qwen3.6 Dense hybrid (16 attn + 48 DeltaNet, head_dim=256, 27B all-active) | Madreag turboquant or vLLM+MTP |
+| Qwen3.6-27B (smaller/faster) | `~/models/Qwen3.6-27B-IQ4_XS.gguf` | 15.4 GiB | same arch | Madreag turboquant |
+| Qwen3.6-27B (vLLM MTP target) | `~/models/Lorbus-Qwen3.6-27B-int4-AutoRound/` | ~14 GiB | INT4 + BF16 MTP head | **vLLM nightly** |
+| Qwen3.6-35B-A3B (legacy plain Q4) | `~/models/Qwen_Qwen3.6-35B-A3B-Q4_0.gguf` (bartowski) | 19 GiB | qwen3.6 MoE | any |
+| Qwen3.5-35B-A3B (legacy) | `~/models/qwen35-q4.gguf` | 20.7 GiB | qwen35moe | ik_llama.cpp |
+
+**When to use which model:**
+- Qwen3.6-35B-A3B: daily coding, chat, edits — ~102 t/s @ 262k ctx via Madreag turboquant. 3B active params makes it very fast.
+- Qwen3.6-27B + Madreag: hard one-shot coding tasks where quality matters — ~20 t/s but Sonnet 4.6-tier output (per Qwen). Same simple stack as 35B.
+- **Qwen3.6-27B + vLLM + Genesis** ⭐: best 27B throughput — **~67 t/s code / 46 t/s prose / 70 peak** decode_TPS (proper streaming bench, enable_thinking=false). Launch via `scripts/serve-27b-vllm-genesis.sh`. See [skills/qwen36-27b-vllm-genesis.md](skills/qwen36-27b-vllm-genesis.md). Bandwidth-bound at ~67 t/s; 80 t/s requires custom EAGLE-3 head (none published yet).
+
+### Configuration
+
+Server config lives at `~/llama-server.conf` (generated from `config/llama-server.conf.template`).
+Edit with `llm config edit`, then `llm restart`.
+
+Key parameters: `LLAMA_BIN`, `MODEL`, `CONTEXT_SIZE`, `NUM_SLOTS`, `KV_TYPE_K` (=`turbo3`), `KV_TYPE_V`, `REASONING_BUDGET`, `LLAMA_API_KEY`, `CUDA_VISIBLE_DEVICES`, `GPU_LAYERS`, `FLASH_ATTENTION`, `EXTRA_FLAGS`.
+
+`EXTRA_FLAGS` defaults to `--jinja --reasoning-format deepseek`. Reasoning is disabled by default (`REASONING_BUDGET=0`) and re-enabled per-request via `chat_template_kwargs`.
+
+### Critical Notes
+
+- **Madreag turboquant fork is the production engine** for Qwen 3.6 — turbo3 KV cache enables full 262k ctx at ~102 t/s on single 24 GB GPU. See `docs/QWEN36_BENCHMARKS.md` for the complete benchmark report.
+- **`--reasoning-budget 0`** disables thinking by default; re-enable per-request with `chat_template_kwargs: {enable_thinking: true}`
+- **ASPM must be disabled in BIOS** — causes CUDA crash (error 999) after idle periods
+- **262k context is stable** on a single GPU thanks to turbo3 KV (3.125 bpv, ~5× compression vs q8_0); only 10/40 layers have KV cache (DeltaNet)
+- **Speculative decoding is net-negative** on Qwen3.6-35B-A3B + RTX 3090 (verified via thc1006 benchmark)
+- ⚠️ **`-sm graph` "useless on PCIe, 10 t/s" is UNRELIABLE** — flagged stale 2026-09-02.
+  ikawrakow benchmarks `-sm graph` favourably on PCIe 2×3090, so our 10 t/s figure was
+  most likely a misconfiguration or an old build, not a real dead end. **Re-test before
+  citing it.** Separately, `-sm tensor` (merged 2026-04-09) is 42% *slower* than layer
+  split on the maintainer's own 2×4090 bench, and forbids KV quantization.
+- **vLLM TP=2 is 7x slower** on PCIe; always use TP=1
+- **vLLM needs nightly 0.17.0rc1+** for Qwen3.5/3.6 support
+- **Vulkan not available in WSL2** — NVIDIA only provides CUDA/D3D12
+- **Model on Linux FS** — better I/O than Windows mount
+- **Never commit secrets** — all secrets in templates use `{{PLACEHOLDERS}}`
+- **bartowski's Q4_0 is imatrix-calibrated**, NOT a "naive" Q4_0 — meaningful quality preservation despite the simple format name
+
+#### Qwen 3.5 / 3.6 / 3.8 (Official Qwen/Unsloth)
+
+| Mode | temp | top_p | top_k | min_p | presence_penalty |
+|------|-----:|------:|------:|------:|-----------------:|
+| **Non-thinking coding** (server default) | 0.6 | 0.95 | 20 | 0.0 | 0.0 |
+| **Non-thinking general** | 0.7 | 0.8 | 20 | 0.0 | 1.5 |
+| **Thinking coding** | 0.6 | 0.95 | 20 | 0.0 | 0.0 |
+| **Thinking general** | 1.0 | 0.95 | 20 | 0.0 | 1.5 |
+
+### Build Commands
+
+```bash
+# Primary engine (Madreag turboquant fork — production)
+./scripts/build-turboquant.sh
+
+# Fallback engines (ik_llama.cpp + upstream llama.cpp)
+./scripts/build-engines.sh
+
+# Manual Madreag build (requires cmake 3.25+)
+cd ~/llama-cpp-turboquant-src
+~/.local/bin/cmake -B build -DGGML_CUDA=ON -DGGML_CUDA_FA_ALL_QUANTS=ON \
+  -DCMAKE_CUDA_ARCHITECTURES=86 \
+  -DCMAKE_CUDA_COMPILER=/usr/local/cuda-12.6/bin/nvcc \
+  -DLLAMA_CURL=OFF -DBUILD_SHARED_LIBS=OFF -DCMAKE_BUILD_TYPE=Release
+~/.local/bin/cmake --build build --target llama-server -j$(nproc)
+install -m 0755 build/bin/llama-server ~/llama-cpp-turboquant/llama-server
+```
+
+### External Paths
+
+```
+~/llama-cpp-turboquant/                          # Madreag fork (PRIMARY) — installed binary
+~/llama-cpp-turboquant-src/                      # Madreag fork — source checkout
+~/ik_llama.cpp/                                  # ik_llama.cpp fork (fallback)
+~/llama.cpp/                                     # Upstream llama.cpp (fallback)
+~/models/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf         # Primary model (native Linux FS, 22 GB)
+~/models/Qwen_Qwen3.6-35B-A3B-Q4_0.gguf          # bartowski imatrix-Q4_0 (legacy comparison)
+~/bench_env/                                     # Python venv (vLLM, PyTorch)
+~/llama-server.conf                              # Server config (generated from template)
+~/litellm_config.yaml                            # LiteLLM config (generated from template)
+~/mcpo-config.json                               # mcpo config (generated from template)
+~/.cloudflared/                                  # Cloudflare tunnel config + credentials
+~/.config/wsl-llm/                               # Install metadata (install.env)
+```
+
+### MCP Tool Servers (Open WebUI)
+
+| Server | Type | URL | Notes |
+|--------|------|-----|-------|
+| DeepWiki | MCP (Streamable HTTP) | `https://mcp.deepwiki.com/mcp` | Direct, no auth |
+| GitHub | MCP (Streamable HTTP) | `https://api.githubcopilot.com/mcp/` | Bearer (GitHub PAT) |
+| Context7 | OpenAPI (via mcpo) | `http://localhost:8000/context7` | Library docs |
+| PAL | OpenAPI (via mcpo) | `http://localhost:8000/pal` | Routes through LiteLLM |
+
+### Open WebUI Features
+
+- **Web Search**: DuckDuckGo (no API key needed)
+- **Code Execution**: Pyodide (browser-based, zero infra)
+- **Function Calling**: Native (set per-model)
+- **Skills**: Importable from `skills/` dir via Workspace > Skills
