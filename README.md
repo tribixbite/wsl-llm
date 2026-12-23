@@ -1,7 +1,7 @@
 # WSL-LLM
 
 Local LLM inference on WSL2 + NVIDIA. Currently serves **Meta Muse Glimmer 1.5 30B
-with 131k context and vision** on a single RTX 3090, via
+with 262k context, image and video input** on a single RTX 3090, via
 [glimmer-turbo](https://github.com/NevermindNilas/glimmer-turbo) (patched llama.cpp) with a
 speculative drafter: **185 t/s** over a nine-prompt mix (126 for prose, 273 for code edits).
 

@@ -22,7 +22,7 @@
             "reasoning": { "supported": true, "effort": ["low", "medium", "high", "xhigh"] }
           },
           // context must match CTX in ~/muse-glimmer.conf
-          "limit": { "context": 131072, "output": 32000 },
+          "limit": { "context": 262144, "output": 32000 },
           "settings": { "reasoningEffort": "medium" },
           "variants": [
             { "id": "low", "settings": { "reasoningEffort": "low" } },

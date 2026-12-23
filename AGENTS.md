@@ -55,6 +55,9 @@ ENGINE=turbo GPU=1 PORT=8091 ./scripts/serve-muse-glimmer.sh both    # a second 
 - After any flag change check that `timings.draft_n` in a reply is above 0. llama-server adds up repeated
   `--spec-type` flags, rejects the mix and then serves without the drafter instead of stopping.
 - `--parallel 1` stays: the fast path serves one request at a time.
+- Since 2026-12-23: 262k context, images read on the GPU at up to 4,096 tokens, video input, engine build in `~/glimmer-turbo-next`.
+  About 21.3 of 24.5 GB of VRAM is used, so nothing else fits on GPU 0. Rollback is noted in `~/muse-glimmer.conf`.
+- After changing `CTX`, change `limit.context` in `config/opencode/opencode.jsonc` too and rerun `scripts/setup-opencode.sh`.
 
 ## Sampling for Muse Glimmer 1.5
 

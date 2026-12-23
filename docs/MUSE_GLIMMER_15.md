@@ -252,7 +252,13 @@ One run each, random six-character ids, `reasoning_effort` low, temperature 0.3.
 
   Reading gains 4 % at 110k. The writing differences are within run-to-run noise. It needs
   `SPEC_TREE_GROW=0.01,0.5,0.8,0.1`; the test build is in `~/glimmer-turbo-next`.
-- Video input needs `ffmpeg` and `ffprobe`, which are not installed here.
+- **In production since 2026-12-23**, all of the above. Repeated there through the relay: page 40/40 in 6.8 s, 1080p 38/40 in
+  6.3 s, 4K 39/40 in 11.6 s, 21.3 GB of VRAM on the card after the tests.
+- **Video input works** (`{"type": "input_video", "input_video": {"data": "<base64>"}}`): a 9 s 640x360 clip took 2.7 s and 833
+  prompt tokens, a 60 s 1080p clip 61.5 s and 15,767 tokens; all on-screen texts were read in order. One synthetic clip each.
+  - Ubuntu 22.04's ffmpeg 4.4.2 is too old: its `ffprobe` rejects `stream_side_data`, and the server only reports "Failed to load
+    image or audio file". Production uses the static 9.1 build from github.com/BtbN/FFmpeg-Builds in `~/.local/opt/ffmpeg/bin`,
+    set with `LLAMA_ARG_VIDEO_FFMPEG_DIR` in `~/muse-glimmer.conf`.
 
 ## Coding agents
 
@@ -763,14 +769,17 @@ same host, same port, same no-auth proxy — only the model name changed.
 |---|---|
 | OpenAI base URL | `http://192.168.1.32:8090/v1` |
 | Model name | **`muse-glimmer-1.5`** |
-| Context | **131072** |
+| Context | **262144** (131072 until 2026-12-23) |
 | Recommended max_tokens | 4000 (min 1000) |
 | Draft depth | 15 with draft trees (stock: 20 requested, clamped to 15) |
 | API key | none (`not-needed`) |
 | Backend | glimmer-turbo, `ENGINE=turbo` in `~/muse-glimmer.conf` (stock: llama.cpp 13562) |
 
 ```bash
-ENGINE=turbo CTX=131072 PORT=18020 GPU=0 ./scripts/serve-muse-glimmer.sh both
+MMPROJ_GPU=1 IMAGE_MAX_TOKENS=4096 SPEC_TREE_GROW=0.01,0.5,0.8,0.1 \
+TURBO_BIN=~/glimmer-turbo-next/llama.cpp/build/bin/llama-server \
+LLAMA_ARG_VIDEO_FFMPEG_DIR=~/.local/opt/ffmpeg/bin \
+ENGINE=turbo CTX=262144 PORT=18020 GPU=0 ./scripts/serve-muse-glimmer.sh both
 python3 scripts/llm-monitor.py --port 8090 --upstream http://127.0.0.1:18020
 ```
 

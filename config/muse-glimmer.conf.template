@@ -37,3 +37,5 @@ ENGINE=stock
 #IMAGE_MAX_TOKENS=4096
 #TURBO_BIN=/home/YOU/glimmer-turbo-next/llama.cpp/build/bin/llama-server
 #SPEC_TREE_GROW=0.01,0.5,0.8,0.1
+# Video input needs ffmpeg newer than Ubuntu 22.04's 4.4 (its ffprobe lacks stream_side_data).
+#LLAMA_ARG_VIDEO_FFMPEG_DIR=/home/YOU/.local/opt/ffmpeg/bin
